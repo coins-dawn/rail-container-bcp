@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0b7285">
+<title>このサービスについて — 鉄道コンテナ もしもの代行ルート</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  body { background: #f4f6f7; height: auto; }
+  .doc { max-width: 760px; margin: 0 auto; padding: 18px 16px 60px; font-size: 14px; line-height: 1.85; }
+  .doc h2 { font-size: 17px; margin: 26px 0 6px; padding-bottom: 4px; border-bottom: 2px solid #cfe6ea; }
+  .doc h3 { font-size: 15px; margin: 16px 0 4px; }
+  .doc ul { padding-left: 20px; margin: 4px 0; }
+  .doc .card { margin: 8px 0; }
+  .doc a { color: #0b7285; }
+  .doc .back { display: inline-flex; gap: 4px; align-items: center; margin-bottom: 6px; }
+</style>
+</head>
+<body>
+<header class="top">
+  <h1><a href="./" class="home">鉄道コンテナ もしもの代行ルート</a></h1>
+</header>
+<div class="doc">
+  <a class="back" href="./">← 地図にもどる</a>
+
+  <h2>何ができるか</h2>
+  <p>鉄道コンテナで運んでいる荷物について、<b>途中で線路が止まったときの代わりの運び方</b>を、止まる前に考えておくための道具です。</p>
+  <ol>
+    <li><b>普段の運び方</b>：発の駅・着の駅・列車を選ぶと、何時に出して何日目の何時に受け取れるかを出します。同じ時刻にトラック 1 台で出した場合の目安も並べます。</li>
+    <li><b>止まるかもしれない場所</b>：経路の線路のうち、大きな雨で浸水が想定される区間を地図に出します。今の雨の危険度（気象庁のキキクル）も経路の上で調べます。</li>
+    <li><b>止まったときの計画</b>：止まる場所を選ぶと、「区間だけトラックで代わりに運ぶ」「手前の駅から届け先までトラック」「はじめからトラックに切り替える」の 3 つを、受け取れる時刻と普段からの遅れで比べます。代わりのトラックの道に浸水想定があるかも出します。</li>
+    <li><b>事前協議のメモ</b>：荷主・通運事業者などで前もって決めておくことの下書きを作ります。印刷・コピーできます。</li>
+  </ol>
+
+  <h2>計算の仮定</h2>
+  <div class="card">
+    <ul>
+      <li>鉄道の時刻は JR貨物 コンテナ時刻表による<b>平日の目安</b>です。曜日・休日の運休は入っていません。乗り継ぐ駅の時刻は時刻表に無いため、同じ列車がほかの経路で使われるときの時刻から組み立てています。</li>
+      <li>止まった地点を走っている時刻は、その列車の発と着の時刻を距離で按分した目安です。</li>
+      <li>コンテナを降ろす駅・列車に戻す駅は、<b>線路から 2.5km 以内にある貨物駅を機械的に選んでいます</b>。荷役の能力・列車を折り返せるかは考えていません。実際に使えるかは JR貨物・通運事業者に確かめてください。</li>
+      <li>積み替えは 1 回 60 分としています。</li>
+      <li>トラックの道は、OpenStreetMap の幹線道路（高速道路・国道・主要な道）だけで経路を出しています。所要時間は乗用車の 1.15 倍としています。</li>
+      <li>トラックの運転は、運転手 1 人で、トラック運転者の規則（改善基準告示）に沿って<b>4 時間運転したら 30 分休む・1 日の運転は 9 時間まで・そのあと 11 時間休む</b>としています。2 人で乗る・途中で運転手を替える運び方では、もっと早く着きます。</li>
+      <li>海を渡る区間（本州と北海道・四国・九州）は道路の経路を出していません。その場合は直線距離からの目安で、フェリーは入っていません。</li>
+      <li>代わりのトラックが集まるかは計算していません。過去の大きな災害では、代わりに運べた量は平時の 1〜2 割台でした。</li>
+    </ul>
+  </div>
+
+  <h3>浸水想定・雨の危険度の読み方</h3>
+  <div class="card">
+    <ul>
+      <li>線路の浸水想定は、国土地理院 ハザードマップポータルサイトの「洪水浸水想定区域（想定最大規模）」の地図画像を、線路の上で 100m ごとに読んだものです（1 画素およそ 30m）。浸水の深さは「0.5m 未満」「0.5〜3m」「3m 以上」の 3 段階にまとめています。</li>
+      <li>想定最大規模は、めったに起きない大きな雨を想定したものです。<b>運休の見込みや起きやすさを表すものではありません。</b>土砂災害・高潮・内水氾濫は入っていません。</li>
+      <li>トラックの道の浸水想定は、同じ地図画像をブラウザの中で 200m ごとに読んでいます。</li>
+      <li>今の雨の危険度は、気象庁のキキクル（大雨警報（浸水害）・洪水警報の危険度分布）の最新の地図画像を、経路の上で 1km ごとに読んでいます。</li>
+    </ul>
+  </div>
+
+  <h2>使っているデータと出典</h2>
+  <div class="card">
+    <ul>
+      <li><b>JR貨物 コンテナ時刻表（2026年3月改正版）</b>：公共交通オープンデータセンター（<a href="https://ckan.odpt.org/dataset/jrfreight_chonly_container" target="_blank" rel="noopener">データセット</a>）。提供：日本貨物鉄道株式会社。ライセンス：公共交通オープンデータチャレンジ限定ライセンス。取得日：2026年12月3日。路線の形は公共交通オープンデータ協議会が国土数値情報（鉄道データ）から補ったもの。</li>
+      <li><b>洪水浸水想定区域（想定最大規模）</b>：<a href="https://disaportal.gsi.go.jp/" target="_blank" rel="noopener">ハザードマップポータルサイト</a>（国土地理院）のオープンデータ。</li>
+      <li><b>キキクル（危険度分布）</b>：<a href="https://www.jma.go.jp/bosai/risk/" target="_blank" rel="noopener">気象庁</a>。</li>
+      <li><b>道路</b>：© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>（ODbL）。経路の計算に <a href="https://project-osrm.org/" target="_blank" rel="noopener">OSRM</a> を使用。</li>
+      <li><b>背景地図</b>：<a href="https://openfreemap.org/" target="_blank" rel="noopener">OpenFreeMap</a>・© OpenMapTiles・© OpenStreetMap contributors。</li>
+      <li><b>代わりに運べた量・事前の協議</b>：国土交通省「今後の鉄道物流の在り方に関する検討会 中間とりまとめ」（2022年7月）、「モーダルシフト促進のための貨物鉄道の輸送障害時の代替輸送に係る諸課題に関する検討会 報告書」（2015年6月）。</li>
+      <li><b>アイコン</b>：<a href="https://pictogrammers.com/library/mdi/" target="_blank" rel="noopener">Material Design Icons</a>（Apache License 2.0）。</li>
+    </ul>
+  </div>
+  <p class="sub">このサービスは、データの提供元（公共交通オープンデータセンター・日本貨物鉄道株式会社・国土地理院・気象庁）が作ったものではありません。表示する時刻・経路・浸水想定は目安で、正確さは保証しません。実際の運行・輸送の判断には、JR貨物・通運事業者・気象庁などの最新の情報を使ってください。</p>
+</div>
+</body>
+</html>
