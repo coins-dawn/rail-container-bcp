@@ -194,15 +194,20 @@ button:disabled .sg { opacity: .45; }
 @media (min-width: 1280px) { .layers-ttl { pointer-events: none; } }
 .cmp { margin: 6px 0; padding: 6px 8px; background: #f8fafb; border-radius: 8px; }
 
-/* ------------------------------------------------------------------ PC: 2 つのペインをコンテナ車に載ったコンテナに見立てる（試し）
-   側面は縦のひだ（波板）、四隅に隅金具、上下と両端に枠。文字の読む所は明るい板のまま。下にコンテナ車の荷台と車輪 */
+/* ------------------------------------------------------------------ PC: 地図の下を走るコンテナ車に、横長のコンテナを 2 つ載せる（試し）
+   左（条件）は 12ft、右（結果）は 31ft のつもり。側面は縦のひだ（波板）、四隅に隅金具、上下と両端に枠。
+   読む所は明るい板のまま。地図はコンテナの上までにして、コンテナの下に線路を描く */
 @media (min-width: 901px) {
-  .app { --deck: 32px; }
-  .pane, .mid {
-    bottom: var(--deck); border-radius: 3px; border: 0;
-    box-shadow: 0 6px 16px rgba(0,0,0,.28), inset 0 0 0 1px rgba(0,0,0,.25);
+  .app { --deck: 32px; --dh: clamp(290px, 36vh, 320px); --w1: 320px; --float: 12px;
     background:
-      /* 隅金具（穴の空いた鋳物） */
+      repeating-linear-gradient(90deg, #a8957b 0 7px, transparent 7px 24px) left bottom / 100% 7px no-repeat,
+      linear-gradient(#7d868e, #7d868e) left bottom 3px / 100% 2px no-repeat,
+      #e3e9eb; }
+  .mapwrap { bottom: calc(var(--dh) + var(--deck) + var(--gap)); }
+  .pane, .mid {
+    top: auto; bottom: var(--deck); height: var(--dh); border-radius: 3px; border: 0;
+    box-shadow: 0 4px 12px rgba(0,0,0,.22), inset 0 0 0 1px rgba(0,0,0,.25);
+    background:
       radial-gradient(ellipse 5px 3px at 50% 50%, #0d0f11 90%, transparent 100%) left 4px top 3px / 22px 14px no-repeat,
       linear-gradient(#454b51, #2f3439) left 4px top 3px / 22px 14px no-repeat,
       radial-gradient(ellipse 5px 3px at 50% 50%, #0d0f11 90%, transparent 100%) right 4px top 3px / 22px 14px no-repeat,
@@ -211,36 +216,76 @@ button:disabled .sg { opacity: .45; }
       linear-gradient(#454b51, #2f3439) left 4px bottom 3px / 22px 14px no-repeat,
       radial-gradient(ellipse 5px 3px at 50% 50%, #0d0f11 90%, transparent 100%) right 4px bottom 3px / 22px 14px no-repeat,
       linear-gradient(#454b51, #2f3439) right 4px bottom 3px / 22px 14px no-repeat,
-      /* 上下の枠・両端の柱 */
       linear-gradient(var(--cf), var(--cf)) top / 100% 20px no-repeat,
       linear-gradient(var(--cf), var(--cf)) bottom / 100% 20px no-repeat,
-      linear-gradient(90deg, var(--cf) 0 var(--post), transparent var(--post) calc(100% - var(--post)), var(--cf) calc(100% - var(--post))),
-      /* 波板 */
+      linear-gradient(90deg, var(--cf) 0 12px, transparent 12px calc(100% - 12px), var(--cf) calc(100% - 12px)),
       repeating-linear-gradient(90deg, var(--c1) 0 8px, var(--c2) 8px 10px, var(--c3) 10px 18px, var(--c2) 18px 20px);
   }
-  /* 条件のペイン: 青緑のコンテナ */
-  .pane { --c1: #1d8a99; --c2: #177584; --c3: #116672; --cf: #0d4f59; --post: 10px; padding: 24px 16px; }
-  .pane .card { border-radius: 4px; border: 0; box-shadow: 0 2px 0 rgba(0,0,0,.25), inset 0 0 0 1px rgba(0,0,0,.08); }
-  /* 側面の表記（架空の番号。ISO 6346 の検査数字は合わせてある） */
-  .pane::after {
-    content: "BCPU 260001 5\A 12FT \00B7  5T"; white-space: pre; position: absolute; left: 24px; bottom: 40px;
-    font-family: "Allerta Stencil", "Arial Black", sans-serif; font-size: 25px; line-height: 1.3; letter-spacing: .05em;
-    color: rgba(255,255,255,.82); text-shadow: 0 1px 0 rgba(0,0,0,.2); pointer-events: none;
-  }
-  /* 結果のペイン: れんが色のコンテナ。中は明るい板 */
-  .mid { --c1: #b5523e; --c2: #9f4533; --c3: #8b3a2a; --cf: #6d2b1f; --post: 6px; padding: 22px 20px; }
-  .mid .stepper { border-radius: 4px 4px 0 0; border-bottom-color: #e3e8ea; }
-  .mid .res-body { background: #f7fbfc; border-radius: 0 0 4px 4px; }
-  /* コンテナ車の荷台と車輪 */
-  .app::before, .app::after { content: ""; position: absolute; z-index: 2; pointer-events: none;
-    left: calc(var(--gap) - 8px); width: calc(var(--w1) + var(--w2) + var(--gap) + 16px); }
-  .app::before { bottom: 19px; height: 13px; border-radius: 2px;
-    background: linear-gradient(#6b7279 0 3px, #353a3f 3px 100%); box-shadow: 0 3px 8px rgba(0,0,0,.25); }
-  .app::after { bottom: 5px; height: 15px;
+  /* 上の枠の表記（架空の番号。ISO 6346 の検査数字は合わせてある） */
+  .pane::after, .mid::after { position: absolute; top: 3px; left: 34px; font: 11px/14px "Allerta Stencil", "Arial Black", sans-serif; letter-spacing: .08em; color: rgba(255,255,255,.78); pointer-events: none; white-space: pre; }
+  .pane::after { content: "BCPU 260001 5   12FT"; }
+  .mid::after { content: "BCPU 260002 0   31FT"; }
+  /* 条件: 青緑の 12ft */
+  .pane { --c1: #1d8a99; --c2: #177584; --c3: #116672; --cf: #0d4f59; left: var(--gap); width: var(--w1); padding: 22px 26px; overflow-y: auto; }
+  .pane .card { border-radius: 4px; border: 0; box-shadow: 0 2px 0 rgba(0,0,0,.25); padding: 10px 12px; }
+  .pane form .fld { margin-bottom: 6px; }
+  /* 結果: れんが色の 31ft。中は明るい板 */
+  .mid { --c1: #b5523e; --c2: #9f4533; --c3: #8b3a2a; --cf: #6d2b1f; left: calc(var(--gap) * 2 + var(--w1)); right: var(--gap); width: auto; padding: 22px 26px; }
+  .mid .stepper { border-radius: 4px 4px 0 0; border-bottom-color: #e3e8ea; padding: 7px 12px; }
+  .mid .res-body { background: #f7fbfc; border-radius: 0 0 4px 4px; overflow: auto; }
+  /* 結果を横に並べる */
+  .empty-res { padding: 36px 18px 0; }
+  #v-normal:not([hidden]) { display: grid; grid-template-columns: minmax(300px, 1.3fr) minmax(260px, 1fr) 200px; gap: 10px; align-items: start; }
+  #v-normal .sum { margin: 10px 0 10px; }
+  #v-normal .next { margin-top: 10px; }
+  #v-risk:not([hidden]) { display: grid; grid-template-columns: 190px 1fr; grid-template-rows: auto auto 1fr; column-gap: 12px; }
+  #v-risk .now { grid-column: 1; margin-top: 10px; }
+  #v-risk .cap { grid-column: 1; }
+  #v-risk .hint { grid-column: 1; align-self: start; }
+  #v-risk #sec-list { grid-column: 2; grid-row: 1 / 4; display: flex; gap: 8px; overflow-x: auto; padding: 10px 0 8px; align-items: stretch; }
+  #v-risk .sec { flex: 1 1 150px; min-width: 150px; margin: 0; align-items: start; grid-template-columns: auto 1fr; padding: 9px 9px; gap: 6px; }
+  #v-risk .sec > .ic { display: none; }
+  #v-plan:not([hidden]) { display: grid; grid-template-columns: 180px repeat(3, minmax(220px, 1fr)); grid-template-rows: auto auto 1fr; column-gap: 10px; }
+  #v-plan .cut { grid-column: 1; grid-row: 1; flex-wrap: wrap; }
+  #v-plan .base { grid-column: 1; grid-row: 2; }
+  #v-plan #back-risk { grid-column: 1; grid-row: 3; align-self: start; padding: 9px; font-size: 13px; }
+  #v-plan .plan { grid-row: 1 / 4; margin: 10px 0 10px; }
+  /* コンテナ車: 荷台 2 両と連結器、台車の車輪（線路の上） */
+  .app::before, .app::after { content: ""; position: absolute; z-index: 2; pointer-events: none; left: 0; right: 0; }
+  .app::before { bottom: 19px; height: 13px;
+    --dk: linear-gradient(#6b7279 0 3px, #353a3f 3px 100%);
+    background:
+      linear-gradient(#24282c, #24282c) left calc(var(--gap) + var(--w1) - 2px) top 5px / calc(var(--gap) + 4px) 4px no-repeat,
+      var(--dk) left calc(var(--gap) - 6px) top / calc(var(--w1) + 10px) 100% no-repeat,
+      var(--dk) right calc(var(--gap) - 6px) top / calc(100% - var(--w1) - var(--gap) * 3 + 10px) 100% no-repeat; }
+  .app::after { bottom: 4px; height: 15px;
     --w: radial-gradient(circle at 50% 50%, #1f2326 0 4px, #8a9096 4px 5px, #1f2326 5px 7px, transparent 7.5px);
     background:
-      var(--w) left 36px bottom 0 / 15px 15px no-repeat, var(--w) left 58px bottom 0 / 15px 15px no-repeat,
-      var(--w) right 58px bottom 0 / 15px 15px no-repeat, var(--w) right 36px bottom 0 / 15px 15px no-repeat,
-      linear-gradient(#2a2e32, #2a2e32) left 40px bottom 6px / 30px 4px no-repeat,
-      linear-gradient(#2a2e32, #2a2e32) right 40px bottom 6px / 30px 4px no-repeat; }
+      var(--w) left calc(var(--gap) + 22px) bottom 0 / 15px 15px no-repeat,
+      var(--w) left calc(var(--gap) + 42px) bottom 0 / 15px 15px no-repeat,
+      var(--w) left calc(var(--gap) + var(--w1) - 57px) bottom 0 / 15px 15px no-repeat,
+      var(--w) left calc(var(--gap) + var(--w1) - 37px) bottom 0 / 15px 15px no-repeat,
+      var(--w) left calc(var(--gap) * 2 + var(--w1) + 22px) bottom 0 / 15px 15px no-repeat,
+      var(--w) left calc(var(--gap) * 2 + var(--w1) + 42px) bottom 0 / 15px 15px no-repeat,
+      var(--w) right calc(var(--gap) + 42px) bottom 0 / 15px 15px no-repeat,
+      var(--w) right calc(var(--gap) + 22px) bottom 0 / 15px 15px no-repeat; }
+}
+/* PC でも幅が狭いとき（901〜1279px）: 見出しを上の 1 行にまとめ、札は下に横一列 */
+@media (min-width: 901px) and (max-width: 1279px) {
+  .app { --w1: 290px; --dh: 320px; }
+  .pane { padding: 22px 20px; }
+  #v-risk:not([hidden]) { grid-template-columns: auto 1fr; grid-template-rows: auto 1fr; }
+  #v-risk .now { grid-column: 1; grid-row: 1; margin: 8px 0 0; }
+  #v-risk .cap { display: none; }
+  #v-risk .hint { grid-column: 2; grid-row: 1; margin: 8px 0 0 4px; }
+  #v-risk #sec-list { grid-column: 1 / -1; grid-row: 2; padding-top: 8px; }
+  #v-risk .sec { flex: 1 1 118px; min-width: 118px; }
+  #v-plan:not([hidden]) { grid-template-columns: repeat(3, minmax(180px, 1fr)); grid-template-rows: auto 1fr; }
+  #v-plan .cut { grid-column: 1 / 3; grid-row: 1; margin: 8px 0 0; }
+  #v-plan .base { grid-column: 3; grid-row: 1; justify-self: end; margin: 8px 0 0; }
+  #v-plan #back-risk { display: none; }
+  #v-plan .plan { grid-row: 2; margin: 6px 0 10px; }
+  #v-normal:not([hidden]) { grid-template-columns: minmax(260px, 1.2fr) minmax(220px, 1fr); }
+  #v-normal .sum.rail { grid-row: 1 / 3; }
+  #v-normal .next { grid-column: 2; grid-row: 2; margin-top: 0; }
 }
