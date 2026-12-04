@@ -12,17 +12,16 @@
 <body>
 <header class="top">
   <h1><a href="./" class="home">鉄道コンテナ もしもの代行ルート</a></h1>
-  <a class="about" href="about.html"><span class="ic ic-information-outline"></span>このサービスについて</a>
+  <a class="about" href="about.html" aria-label="このサービスについて"><span class="ic ic-information-outline"></span><span class="about-t">このサービスについて</span></a>
 </header>
 <div class="app">
   <aside class="pane" id="pane">
     <form id="form" class="card" onsubmit="return false">
-      <label>発の駅（コンテナを出す駅）<select id="from"></select></label>
-      <label>着の駅（コンテナを受け取る駅）<select id="to"></select></label>
-      <label>使う列車（コンテナを出す時刻）<select id="trip"></select></label>
-      <button type="submit" id="go" disabled>運び方を見る</button>
+      <label class="fld"><span class="sg s">S</span><span class="lb">発</span><select id="from" aria-label="発の駅"></select></label>
+      <label class="fld"><span class="sg g">G</span><span class="lb">着</span><select id="to" aria-label="着の駅"></select></label>
+      <label class="fld"><span class="ic ic-train-car-container c-rail"></span><span class="lb">列車</span><select id="trip" aria-label="列車"></select></label>
+      <button type="submit" id="go" disabled><span class="ic ic-magnify"></span>検索</button>
     </form>
-    <p class="pane-note">駅を選ぶと、普段の運び方と、途中で止まったときの代わりの運び方を地図に出します。地図の駅を押しても、発・着の駅に選べます。</p>
   </aside>
 
   <section class="mid" id="mid">
@@ -30,8 +29,8 @@
     <div class="res-body" id="res-body">
       <section id="v-empty" class="empty-res">
         <span class="ic ic-train-car-container"></span>
-        <p>結果がここに表示されます</p>
-        <p class="sub">例として、東京タ → 福岡タ の夜の列車を入れてあります。そのまま「運び方を見る」を押すか、発の駅・着の駅・使う列車を選び直してください。地図の駅を押しても、発・着の駅に選べます。</p>
+        <p>「検索」で運び方を表示</p>
+        <p class="sub">地図の駅からも選べます</p>
       </section>
       <section id="v-normal" hidden></section>
       <section id="v-risk" hidden></section>
@@ -45,11 +44,11 @@
     <div class="layers" id="layers">
       <button type="button" class="layers-ttl" id="layers-ttl"><span class="ic ic-layers-outline"></span>表示</button>
       <div class="layers-body" id="layers-body">
-        <label><input type="checkbox" id="ly-net" checked>コンテナ列車の線路（全国）</label>
+        <label><input type="checkbox" id="ly-net" checked>線路</label>
         <label><input type="checkbox" id="ly-sta" checked>貨物駅</label>
-        <label><input type="checkbox" id="ly-flood" checked>洪水浸水想定区域（想定最大規模）</label>
-        <label><input type="checkbox" id="ly-dosha" checked>土砂災害警戒区域</label>
-        <label><input type="checkbox" id="ly-risk">今の雨の危険度（キキクル）</label>
+        <label><input type="checkbox" id="ly-flood" checked>洪水浸水想定<span class="swx" id="sw-flood"></span></label>
+        <label><input type="checkbox" id="ly-dosha" checked>土砂災害警戒区域<span class="swx" id="sw-dosha"></span></label>
+        <label><input type="checkbox" id="ly-risk">今の雨（キキクル）<span class="swx" id="sw-risk"></span></label>
       </div>
     </div>
     <div class="legend" id="legend"></div>

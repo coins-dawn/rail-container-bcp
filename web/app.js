@@ -9,7 +9,7 @@ const FCOL = { 1: "#e9c46a", 2: "#f4a261", 3: "#d62828", 4: "#8a5a2b" };  // 4: 
 const NONE_COL = "#6c757d";  // 代わりのトラックの、緊急輸送道路・重要物流道路でない所
 // 地図の文字。OpenFreeMap の文字のデータにある書体を指定する（既定の Open Sans は無く、英数字が出ない）
 const FONT = ["Noto Sans Regular"];
-const STEPS = ["普段の運び方", "止まるかもしれない場所", "止まったときの計画", "事前協議のメモ"];
+const STEPS = ["普段", "危ない区間", "代替案", "協議メモ"];
 
 // サンプル: 発・着・列車（出線の時刻）・止める地点（任意）
 const SAMPLES = [
@@ -22,7 +22,7 @@ const SAMPLES = [
 // ------------------------------------------------------------------ 入力
 function optionsFrom() {
   const has = DATA.stations.filter((s) => s.cargo);
-  $("from").innerHTML = `<option value="">選んでください</option>` + has.map((s) => `<option value="${s.c}">${esc(s.n)}${s.k !== "station" ? "（トラック便で駅とつなぐ拠点）" : ""}</option>`).join("");
+  $("from").innerHTML = `<option value="">選んでください</option>` + has.map((s) => `<option value="${s.c}">${esc(s.n)}${s.k !== "station" ? "（拠点）" : ""}</option>`).join("");
 }
 async function optionsTo() {
   const f = $("from").value, keep = $("to").value;
@@ -63,7 +63,7 @@ async function optionsTrip() {
   const list = (await routesFrom(f))[t] || [];
   $("trip").innerHTML = list.map((r, i) => {
     const n = r.L.filter((l) => l[1] !== "0").length;
-    return `<option value="${i}">${fmtHM(r.o)} に出す → ${fmtT(r.h)} に受け取れる（${n > 1 ? `乗り継ぎ ${n - 1} 回` : "乗り継ぎなし"}）</option>`;
+    return `<option value="${i}">${fmtHM(r.o)} 発 → ${fmtT(r.h)} 着・${n > 1 ? `乗継 ${n - 1} 回` : "直通"}</option>`;
   }).join("");
   $("go").disabled = list.length === 0;
 }
@@ -103,23 +103,24 @@ async function run(trip, cutAt) {
 }
 
 // 普段の運び方
+// 遅れ・早まりの短い書き方（+6時間19分 / −1時間 / ±0）
+function fmtDelayS(min) { return Math.abs(min) < 1 ? "±0" : (min < 0 ? "−" : "+") + fmtDur(Math.abs(min)); }
+function delayBadge(min) { return `<span class="delay ${min > 0 ? "late" : "early"}">${fmtDelayS(min)}</span>`; }
+// 駅ごとの時刻と、そのあいだの列車・トラック便（乗換案内の形）
 function legRows(trip) {
-  const rows = [];
-  const o = trip.L[0][0], d = trip.L[trip.L.length - 1][2];
-  rows.push([trip.o, "warehouse", `<b>${esc(sName(o))}</b> にコンテナを出す`, "荷役線に出る時刻（搬入はこれより前）"]);
-  trip.L.forEach(([a, tr, b, dep, arr], i) => {
-    if (tr === "0") {
-      rows.push([dep, "truck", `${esc(shortName(a))} → ${esc(shortName(b))} を<b>トラック便</b>で`, arr != null ? `${fmtT(arr)} 着` : ""]);
-    } else {
-      if (i > 0 && trip.L[i - 1][1] !== "0") {
-        const wait = dep != null && trip.L[i - 1][4] != null ? dep - trip.L[i - 1][4] : null;
-        rows.push([trip.L[i - 1][4], "transit-transfer", `${esc(shortName(a))} で乗り継ぎ`, wait != null ? `待ち ${fmtDur(wait)}` : "待ちの時間は不明"]);
-      }
-      rows.push([dep, "train-car-container", `<b>${esc(tr)} 列車</b> ${esc(shortName(a))} → ${esc(shortName(b))}`, arr != null ? `${fmtT(arr)} 着` : ""]);
+  const L = trip.L, out = [];
+  const st = (t, ic, name, sub) => out.push(`<li class="st"><span class="tm">${t != null ? fmtT(t) : "—"}</span><span class="ic ic-${ic} c-rail"></span><span><b>${esc(name)}</b>${sub ? ` <span class="d">${sub}</span>` : ""}</span></li>`);
+  const lg = (tr) => out.push(`<li class="lg"><span></span><span class="ic ic-${tr === "0" ? "truck c-truck" : "train-car-container c-rail"}"></span><span class="d">${tr === "0" ? "トラック便" : `${esc(tr)} 列車`}</span></li>`);
+  st(trip.o, "warehouse", shortName(L[0][0]), "発");
+  L.forEach(([a, tr, , dep], i) => {
+    if (i > 0) {
+      const prev = L[i - 1][4], wait = dep != null && prev != null ? dep - prev : null;
+      st(prev ?? dep, "transit-transfer", shortName(a), wait != null && wait > 0 ? `乗継 ${fmtDur(wait)}` : "");
     }
+    lg(tr);
   });
-  rows.push([trip.h, "flag-checkered", `<b>${esc(sName(d))}</b> で受け取れる`, "引渡しの始まる時刻"]);
-  return `<ul class="steps">${rows.map(([t, ic, h, d2]) => `<li><span class="tm">${t != null ? fmtT(t) : "—"}</span><span class="ic ic-${ic} ${ic === "truck" ? "c-truck" : "c-rail"}"></span><span>${h}${d2 ? `<br><span class="d">${d2}</span>` : ""}</span></li>`).join("")}</ul>`;
+  st(trip.h, "flag-checkered", shortName(L[L.length - 1][2]), "着");
+  return `<ul class="steps">${out.join("")}</ul>`;
 }
 
 async function renderNormal() {
@@ -129,21 +130,20 @@ async function renderNormal() {
   if (S.trip !== t) return;
   const dr = road ? truckDrive(t.o, road) : null;
   S.normalTruck = road ? { road, dr } : null;
+  const n = t.L.filter((l) => l[1] !== "0").length;
   $("v-normal").innerHTML = `
-    <h2><span class="ic ic-train-car-container c-rail"></span>普段の運び方</h2>
-    <p class="sub">${esc(sName(o))} → ${esc(sName(d))}。線路 ${Math.round(S.geo.len)}km。</p>
-    <div class="box rail"><div class="mt">鉄道コンテナ</div>
-      <div class="big">${fmtT(t.h)} に受け取れる</div>
-      <div>出してから ${fmtDur(t.h - t.o)}（運転士 1 人で、トラックの数十台ぶん）</div>
+    <div class="sum rail">
+      <div class="sum-h"><span class="ic ic-train-car-container"></span>鉄道コンテナ</div>
+      <div class="sum-t">${fmtT(t.h)}<small>着</small></div>
+      <div class="meta"><span>${fmtDur(t.h - t.o)}</span><span>${Math.round(S.geo.len)}km</span><span>${n > 1 ? `乗継 ${n - 1} 回` : "直通"}</span></div>
       ${legRows(t)}
     </div>
-    ${road ? `<div class="box truck"><div class="mt">同じ時刻にトラック 1 台・運転手 1 人で出したら（目安）</div>
-      <div class="big">${fmtT(dr.arr)} に着く</div>
-      <div>道路 ${Math.round(road.km)}km${ferryTxt(road)}・運転 ${fmtDur(dr.drive)}${dr.rests ? `・途中で 11 時間の休息 ${dr.rests} 回` : ""}</div>
-      <div class="d note">トラック運転者の規則（4 時間ごとに 30 分休む・1 日の運転 9 時間まで）を当てた目安です。${road.ferries.length ? `フェリーに乗っている時間は休みとして数え、乗船の手続きに 1 回 ${ASSUME.ferryWait} 分をみています（出航の時刻は考えていません）。` : ""}2 人で乗る・途中で運転手を替える運び方はもっと速く着きます。</div>
+    ${road ? `<div class="sum truck">
+      <div class="sum-h"><span class="ic ic-truck"></span>同じ時刻にトラックで出したら</div>
+      <div class="sum-t">${fmtT(dr.arr)}<small>着</small>${delayBadge(dr.arr - t.h)}</div>
+      <div class="meta"><span>${Math.round(road.km)}km</span><span>運転 ${fmtDur(dr.drive)}</span>${dr.rests ? `<span>休息 ${dr.rests} 回</span>` : ""}${road.ferries.map(([nm]) => `<span>${esc(nm)} フェリー</span>`).join("")}</div>
     </div>` : ""}
-    <p class="note">鉄道の時刻は JR貨物 コンテナ時刻表（2026年3月改正）による平日の目安です。曜日・休日の運休は入っていません。</p>
-    <button class="next" id="to-risk">止まるかもしれない場所を見る</button>`;
+    <button class="next" id="to-risk">危ない区間を見る<span class="ic ic-chevron-right"></span></button>`;
   $("to-risk").onclick = () => go(1);
 }
 
@@ -176,30 +176,24 @@ function topGroups(groups, n) {
 function grpClass(g) { return g.km3 >= 0.5 ? 3 : g.kd > g.km ? 4 : 2; }
 function grpChips(g) {
   const c = [];
-  if (g.km3 >= 0.1) c.push(`<span class="chip f3">浸水 3m 以上 ${g.km3.toFixed(1)}km</span>`);
-  else if (g.km >= 0.1) c.push(`<span class="chip f2">浸水 0.5〜3m ${g.km.toFixed(1)}km</span>`);
+  if (g.km3 >= 0.1) c.push(`<span class="chip f3">浸水3m以上 ${g.km3.toFixed(1)}km</span>`);
+  else if (g.km >= 0.1) c.push(`<span class="chip f2">浸水 ${g.km.toFixed(1)}km</span>`);
   if (g.kd >= 0.1) c.push(`<span class="chip fd">土砂 ${g.kd.toFixed(1)}km</span>`);
-  return c.join(" ");
+  return c.join("");
 }
 function renderRisk() {
   show("v-risk");
   const groups = S.groups, top = S.top;
-  const riskHtml = riskSummary();
-  const rest = groups.length - top.length;
   $("v-risk").innerHTML = `
-    <h2><span class="ic ic-map-marker-alert-outline c-f3"></span>止まるかもしれない場所</h2>
-    <p class="sub">いちばん大きな雨（想定最大規模）で川があふれたときに浸水が想定される区間と、土砂災害警戒区域を通る区間です。備えを考える場所の候補として見てください。運休の見込みではありません。</p>
-    <div class="box"><span class="ic ic-weather-pouring c-rail"></span> <b>今の雨</b>
-      <div id="risk-now">${riskHtml}</div></div>
-    ${groups.length ? `<p class="sub"><b>深い浸水（3m 以上）の想定と土砂災害警戒区域を通る長さの合計が長い順に、駅と駅のあいだを ${top.length} つ</b>出しています。「ここで止まったら」を 1 つ選んでください。</p>` : ""}
+    <div class="now" id="risk-now">${riskSummary()}</div>
+    <div class="cap">浸水・土砂の想定が長い区間</div>
     <div id="sec-list">${groups.length ? top.map((i, r) => { const g = groups[i]; return `
       <button class="sec ${S.cut && S.cut.grp === i ? "sel" : ""}" data-i="${i}">
-        <div class="ttl"><span class="rank f${grpClass(g) === 4 ? "d" : grpClass(g)}">${r + 1}</span>${esc(g.label)}</div>
-        ${grpChips(g)}
-        <div class="d sub">発から ${Math.round(g.from)}〜${Math.round(g.to)}km</div>
-      </button>`; }).join("") : `<p class="note">この経路の線路には、0.5m 以上の浸水が想定される区間も、土砂災害警戒区域を通る区間も見つかりませんでした。地図の線を押すと、任意の場所で止めて計画を作れます。</p>`}</div>
-    ${rest > 0 ? `<p class="note">ほかに浸水か土砂災害の想定がある駅と駅のあいだが ${rest} あります（地図の色の付いた所）。地図の線を押すと、どこでも止めて計画を作れます。</p>` : ""}
-    <p class="note">国土地理院 ハザードマップポータルの「洪水浸水想定区域（想定最大規模）」と「土砂災害警戒区域（土石流・急傾斜地の崩壊・地すべり）」を、線路の上で読んだもの（1 画素およそ 30m）。トンネルの中も地上と同じに数えています。高潮・内水は入っていません。</p>`;
+        <span class="rank f${grpClass(g) === 4 ? "d" : grpClass(g)}">${r + 1}</span>
+        <span class="sec-b"><span class="ttl">${esc(g.label)}</span><span class="chips">${grpChips(g)}</span></span>
+        <span class="ic ic-chevron-right"></span>
+      </button>`; }).join("") : `<p class="empty">想定のある区間はありません</p>`}</div>
+    <p class="hint"><span class="ic ic-gesture-tap"></span>地図の線を押すと、どこでも止められます</p>`;
   $("v-risk").querySelectorAll(".sec").forEach((b) => b.onclick = () => pickGroup(+b.dataset.i));
 }
 async function pickGroup(i) {
@@ -207,31 +201,16 @@ async function pickGroup(i) {
   S.cut = { leg: g.cut.leg, km: g.cut.km, grp: i };
   if (await computePlans()) go(2);
 }
-function ferryTxt(road) {
-  return road.ferries.length ? `（うちフェリー ${road.ferries.map(([n, k]) => `${esc(n)} ${Math.round(k)}km`).join("・")}）` : "";
-}
-
-function truckFloodHtml() {
-  const f = S.truckFlood;
-  if (!f) return `<span class="sub">調べています…</span>`;
-  const t = S.normalTruck.road, d = S.truckDosha || {};
-  return `（${Math.round(t.km)}km）<span class="chip f3">3m 以上</span> ${(f[3] || 0).toFixed(0)}km　<span class="chip f2">0.5〜3m</span> ${(f[2] || 0).toFixed(0)}km　<span class="chip fd">土砂</span> ${((d[1] || 0) + (d[2] || 0)).toFixed(0)}km`;
-}
-async function checkTruckFlood() {
-  if (S.truckFlood || !S.normalTruck) return;
-  const [r, rd] = await Promise.all([floodOnLine(S.normalTruck.road.pts), doshaOnLine(S.normalTruck.road.pts)]);
-  S.truckFlood = r.km; S.truckDosha = rd.km;
-  if ($("truck-flood")) $("truck-flood").innerHTML = `<span class="ic ic-truck c-truck"></span><b>トラックの道</b>（同じ発着）<br>${truckFloodHtml()}`;
-}
 function riskSummary() {
-  if (!S.risk) return `<span class="sub">気象庁のキキクル（浸水害・洪水）を読み込み中…</span>`;
-  if (S.risk.err) return `<span class="sub">キキクルを読み込めませんでした。</span>`;
+  const head = `<span class="ic ic-weather-pouring"></span><b>今の雨</b>`;
+  if (!S.risk) return `${head}<span class="d">読み込み中…</span>`;
+  if (S.risk.err) return `${head}<span class="d">読み込めませんでした</span>`;
   const lv = Math.max(0, ...Object.values(S.risk.res).flatMap((r) => Object.keys(r.km).map(Number)));
   const name = { 2: "注意", 3: "警戒", 4: "危険", 5: "災害切迫" };
-  const t = jmaTimeLabel(S.risk.time);
-  if (lv >= 3) return `<span class="chip f3">${name[lv]}</span> 経路の近くに「${name[lv]}」の所があります（${t}）。<b>前もって決めた計画を動かすかを判断する目安</b>です。`;
-  if (lv === 2) return `<span class="chip f1">注意</span> 経路の近くに「注意」の所があります（${t}）。今後の情報に気をつけてください。`;
-  return `<span class="chip ok">落ち着いています</span> 経路の近くに「注意」以上の所はありません（${t} 時点）。`;
+  const t = `<span class="d">${jmaTimeLabel(S.risk.time)}</span>`;
+  if (lv >= 3) return `${head}<span class="chip f3">経路の近くが「${name[lv]}」</span>${t}`;
+  if (lv === 2) return `${head}<span class="chip f1">経路の近くが「注意」</span>${t}`;
+  return `${head}<span class="chip ok">落ち着いている</span>${t}`;
 }
 async function checkRisk() {
   const t = S.trip;
@@ -256,47 +235,54 @@ async function computePlans() {
   return true;
 }
 const PLAN_TXT = {
-  A: { tag: "区間だけトラックで代わりに運ぶ", ic: "swap-horizontal" },
-  B: { tag: "手前の駅から届け先までトラック", ic: "truck" },
-  C: { tag: "雨の予報の段階でトラックに切り替える", ic: "truck-fast" },
+  A: { tag: "区間だけトラック", ic: "swap-horizontal" },
+  B: { tag: "届け先までトラック", ic: "truck" },
+  C: { tag: "最初からトラック", ic: "truck-fast" },
 };
 function planTitle(p) {
   if (p.kind === "A") return `${shortName(p.X)} で降ろし、${shortName(p.Y)} までトラック、そこから列車`;
   if (p.kind === "B") return `${shortName(p.X)} で降ろし、${shortName(p.Y)} までトラック`;
   return `はじめから ${shortName(p.X)} → ${shortName(p.Y)} をトラックで`;
 }
-function floodLine(p) {
-  const prio = `<div class="risk-line"><span class="chip ${p.road.prio >= 0.95 ? "ok" : "none"}">道</span> 緊急輸送道路・重要物流道路を ${Math.round(p.road.prio * 100)}% 通ります${p.road.kmNone >= 1 ? `（指定のない道 ${Math.round(p.road.kmNone)}km）` : ""}</div>`;
-  if (!p.flood) return `${prio}<div class="risk-line">トラックの道の浸水想定・土砂災害警戒区域を調べています…</div>`;
-  const k = p.flood, k3 = k[3] || 0, k2 = k[2] || 0, kd = (p.dosha[1] || 0) + (p.dosha[2] || 0);
-  const parts = [];
-  if (k3 + k2 >= 0.1) parts.push(`浸水想定 ${(k3 + k2).toFixed(1)}km（3m 以上 ${k3.toFixed(1)}km）`);
-  if (kd >= 0.1) parts.push(`土砂災害警戒区域 ${kd.toFixed(1)}km`);
-  if (!parts.length) return `${prio}<div class="risk-line"><span class="chip ok">災</span> 0.5m 以上の浸水想定も土砂災害警戒区域もほぼありません</div>`;
-  return `${prio}<div class="risk-line"><span class="chip f${k3 > 0.1 ? 3 : kd > k2 ? "d" : 2}">災</span> 道の上にも ${parts.join("・")}</div>`;
+// 駅 ―トラック― 駅 ―列車― 駅 の並び
+function planRoute(p) {
+  const pt = (c) => `<span class="pt">${esc(shortName(c))}</span>`;
+  const seg = (ic, cls, txt) => `<span class="seg ${cls}"><span class="ic ic-${ic}"></span>${txt}</span>`;
+  const dest = S.trip.L[S.trip.L.length - 1][2];
+  let h = pt(p.X) + seg("truck", "t", `${Math.round(p.road.km)}km・${fmtDur(p.drive.drive)}`) + pt(p.Y);
+  if (p.kind === "A" && p.rail2) h += seg("train-car-container", "r", `${fmtHM(p.o2)} 発`) + pt(dest);
+  return h;
+}
+function planChips(p) {
+  const c = [];
+  const pc = Math.round(p.road.prio * 100);
+  c.push(`<span class="chip ${pc >= 95 ? "ok" : "none"}" title="緊急輸送道路・重要物流道路を通る割合">緊急輸送道路 ${pc}%</span>`);
+  if (p.drive.rests) c.push(`<span class="chip none">休息 ${p.drive.rests} 回</span>`);
+  p.road.ferries.forEach(([nm]) => c.push(`<span class="chip none">${esc(nm)} フェリー</span>`));
+  if (!p.flood) c.push(`<span class="chip none">浸水・土砂を確認中…</span>`);
+  else {
+    const k3 = p.flood[3] || 0, kf = k3 + (p.flood[2] || 0), kd = (p.dosha[1] || 0) + (p.dosha[2] || 0);
+    if (kf >= 0.1) c.push(`<span class="chip f${k3 >= 0.1 ? 3 : 2}" title="0.5m 以上の浸水想定（うち 3m 以上 ${k3.toFixed(1)}km）">浸水 ${kf.toFixed(1)}km</span>`);
+    if (kd >= 0.1) c.push(`<span class="chip fd" title="土砂災害警戒区域">土砂 ${kd.toFixed(1)}km</span>`);
+    if (kf < 0.1 && kd < 0.1) c.push(`<span class="chip ok">浸水・土砂なし</span>`);
+  }
+  return c.join("");
 }
 function renderPlan() {
   show("v-plan");
   if (!S.res) { $("v-plan").innerHTML = ""; return; }
-  const leg = S.geo.legs[S.cut.leg];
-  const cutKm = Math.round(leg.off + S.cut.km);
   const plans = S.res.plans;
   $("v-plan").innerHTML = `
-    <h2><span class="ic ic-alert-outline c-f3"></span>止まったときの計画</h2>
-    <p class="sub"><b>${esc(placeLabel(S.cut.leg, S.cut.km))} の間</b>（発から ${cutKm}km 地点）で線路が止まったとします。コンテナは手前の <b>${esc(sName(S.res.X))}</b> まで列車で運ばれ、そこで降ろすとします（${fmtT(S.res.tX)} ごろ）。</p>
-    <div class="box rail"><div class="mt">普段</div><b>${fmtT(S.trip.h)}</b> に ${esc(shortName(S.trip.L[S.trip.L.length - 1][2]))} で受け取れる</div>
+    <div class="cut"><span class="ic ic-alert-outline"></span><b>${esc(placeLabel(S.cut.leg, S.cut.km))}</b>で止まったら</div>
+    <div class="base"><span class="ic ic-train-car-container"></span>普段<b>${fmtT(S.trip.h)}</b>着</div>
     ${plans.map((p, i) => `
       <button class="plan ${S.planSel === i ? "sel" : ""}" data-i="${i}">
-        <span class="tag"><span class="ic ic-${PLAN_TXT[p.kind].ic}"></span>${PLAN_TXT[p.kind].tag}</span>
-        <div class="ttl">${esc(planTitle(p))}</div>
-        <div><b>${fmtT(p.hand)}</b> に受け取れる　<span class="delay ${p.delay > 0 ? "late" : "early"}">${fmtDelay(p.delay)}</span></div>
-        <div class="d sub">トラック ${Math.round(p.road.km)}km${ferryTxt(p.road)}・運転 ${fmtDur(p.drive.drive)}${p.drive.rests ? `・休息 ${p.drive.rests} 回` : ""}${p.kind === "A" && p.rail2 ? `・${esc(shortName(p.Y))} を ${fmtT(p.o2)} に出る列車` : ""}</div>
-        ${floodLine(p)}
+        <span class="plan-h"><span class="ic ic-${PLAN_TXT[p.kind].ic}"></span>${PLAN_TXT[p.kind].tag}</span>
+        <span class="sum-t">${fmtT(p.hand)}<small>着</small>${delayBadge(p.delay)}</span>
+        <span class="route">${planRoute(p)}</span>
+        <span class="chips">${planChips(p)}</span>
       </button>`).join("")}
-    ${plans.some((p) => p.kind === "A") ? "" : `<p class="note">先の駅から列車に戻る経路が見つからなかったため、「区間だけトラック」は出していません。</p>`}
-    <p class="note warn"><b>代わりのトラックは、止まってから集めても足りないことが多い</b>です。2018年の西日本豪雨では、代わりに運べた量は平時の 1〜2 割台でした（国土交通省の資料）。この計画で使うトラックは、前もって通運事業者と押さえておく必要があります。</p>
-    <p class="note">降ろす駅は線路から近い貨物駅を機械的に選んでいます。コンテナの荷役ができるか・列車を折り返せるかは、JR貨物・通運事業者に確かめてください。積み替えは 1 回 ${ASSUME.transship} 分としています。</p>
-    <button class="next" id="to-memo">事前協議のメモにまとめる</button>
+    <button class="next" id="to-memo">協議メモにする<span class="ic ic-chevron-right"></span></button>
     <button class="next alt" id="back-risk">止まる場所を選び直す</button>`;
   $("v-plan").querySelectorAll(".plan").forEach((b) => b.onclick = () => { S.planSel = +b.dataset.i; renderPlan(); drawMap(); legend(); fitPlan(); });
   $("to-memo").onclick = () => go(3);
@@ -313,35 +299,34 @@ function memoText() {
 function renderMemo() {
   show("v-memo");
   if (!S.res) return;
-  const { o, d, p, leg } = memoText();
+  const { o, d, p } = memoText();
   const alt = S.res.plans.filter((x) => x !== p);
+  const fill = `<span class="fill">　</span>`;
   $("v-memo").innerHTML = `
-    <h2><span class="ic ic-clipboard-text-outline c-rail"></span>事前協議のメモ</h2>
-    <p class="sub">止まる前に、荷主・通運事業者（・着荷主・JR貨物）で話し合っておくことの下書きです。印刷・コピーして持ち寄ってください。</p>
     <div class="memo" id="memo">
-      <h3><span class="ic ic-train-car-container c-rail"></span>対象の運び方</h3>
-      <div>${esc(sName(o))} → ${esc(sName(d))}／${fmtHM(S.trip.o)} に出して ${fmtT(S.trip.h)} に受け取る</div>
-      <h3><span class="ic ic-map-marker-alert-outline c-f3"></span>想定する止まり方</h3>
-      <div>${esc(placeLabel(S.cut.leg, S.cut.km))} の間（発から ${Math.round(leg.off + S.cut.km)}km）で線路が止まる</div>
-      <h3><span class="ic ic-swap-horizontal c-truck"></span>そのときの運び方（第一案）</h3>
-      <div><b>${esc(planTitle(p))}</b>：${fmtT(p.hand)} に受け取り（${fmtDelay(p.delay)}）</div>
-      <div class="sub">ほかの案：${alt.map((x) => `${esc(planTitle(x))}（${fmtDelay(x.delay)}）`).join("／")}</div>
-      <h3><span class="ic ic-calendar-check-outline c-rail"></span>決めておくこと</h3>
+      <h3>事前協議メモ</h3>
+      <dl>
+        <dt>運び方</dt><dd>${esc(shortName(o))} → ${esc(shortName(d))}（${fmtHM(S.trip.o)} 発・${fmtT(S.trip.h)} 着）</dd>
+        <dt>止まる所</dt><dd>${esc(placeLabel(S.cut.leg, S.cut.km))}</dd>
+        <dt>第一案</dt><dd><b>${esc(planTitle(p))}</b><br>${fmtT(p.hand)} 着（${fmtDelayS(p.delay)}）</dd>
+        <dt>ほかの案</dt><dd>${alt.map((x) => `${esc(PLAN_TXT[x.kind].tag)}（${fmtDelayS(x.delay)}）`).join("<br>")}</dd>
+      </dl>
+      <h3>決めておくこと</h3>
       <ol>
-        <li><b>切り替えの目安</b>：例）気象庁のキキクル（浸水害・洪水）で経路の近くが「警戒」になったら／JR貨物が運転の見合わせを発表したら <span class="fill">　</span></li>
-        <li><b>代わりのトラックの手配先と台数</b>：${esc(shortName(p.X))} → ${esc(shortName(p.Y))}（${Math.round(p.road.km)}km）を 1 日 <span class="fill">　</span> 台。手配する会社 <span class="fill">　</span>${p.road.ferries.length ? `。フェリー（${p.road.ferries.map(([n]) => esc(n)).join("・")}）の予約` : ""}</li>
-        <li><b>トラックの道</b>：緊急輸送道路・重要物流道路を ${Math.round(p.road.prio * 100)}% 通る道${p.road.kmNone >= 1 ? `（指定のない道が ${Math.round(p.road.kmNone)}km。通れないときの回り道 <span class="fill">　</span>）` : ""}</li>
-        <li><b>降ろす駅で荷役できるか</b>：${esc(sName(p.X))}${p.kind === "A" ? `・${esc(sName(p.Y))}` : ""} の荷役・コンテナの置き場</li>
-        <li><b>着荷主に了解をとる遅れ</b>：${fmtDelay(p.delay)} まで（${fmtT(p.hand)} 受け取り）</li>
-        <li><b>増える費用の分け方</b>：国の標準約款では、天災による遅れは通運事業者の責任にならない。前もって決めておく</li>
-        <li><b>知らせの流れ</b>：JR貨物 → 通運事業者 → 荷主 → 着荷主。誰が・何で・何時までに知らせるか</li>
+        <li>切り替えの合図 ${fill}<span class="d">例: キキクルで経路の近くが「警戒」</span></li>
+        <li>トラック ${esc(shortName(p.X))} → ${esc(shortName(p.Y))}（${Math.round(p.road.km)}km）1 日 ${fill} 台・手配先 ${fill}</li>
+        ${p.road.ferries.length ? `<li>フェリーの予約（${p.road.ferries.map(([n]) => esc(n)).join("・")}）</li>` : ""}
+        ${p.road.kmNone >= 1 ? `<li>指定のない道 ${Math.round(p.road.kmNone)}km の回り道 ${fill}</li>` : ""}
+        <li>荷役できるか: ${esc(shortName(p.X))}${p.kind === "A" ? `・${esc(shortName(p.Y))}` : ""}</li>
+        <li>着荷主の了解: ${fmtDelayS(p.delay)} まで</li>
+        <li>増える費用の分担 ${fill}</li>
+        <li>連絡の順: JR貨物 → 通運事業者 → 荷主 → 着荷主</li>
       </ol>
     </div>
     <div class="row-btn">
       <button id="print"><span class="ic ic-printer"></span>印刷</button>
-      <button id="copy"><span class="ic ic-content-copy"></span>文字をコピー</button>
-    </div>
-    <p class="note">国の検討会（今後の鉄道物流の在り方に関する検討会 中間とりまとめ）は、輸送障害が起きる前に JR貨物・荷主・利用運送事業者・関係団体が協議しておくことを「あるべき姿」としています。</p>`;
+      <button id="copy"><span class="ic ic-content-copy"></span>コピー</button>
+    </div>`;
   $("print").onclick = () => window.print();
   $("copy").onclick = async () => {
     const txt = $("memo").innerText;
@@ -420,7 +405,8 @@ async function initMap() {
   map.addLayer({ id: "flood-tiles", type: "raster", source: "flood-tiles", paint: { "raster-opacity": 0.6 }, layout: { visibility: $("ly-flood").checked ? "visible" : "none" } });
   DOSHA_TILES.forEach((url, i) => {
     map.addSource(`dosha-${i}`, { type: "raster", tiles: [url], tileSize: 256, maxzoom: 15, attribution: i ? undefined : "土砂災害警戒区域: ハザードマップポータルサイト" });
-    map.addLayer({ id: `dosha-${i}`, type: "raster", source: `dosha-${i}`, paint: { "raster-opacity": 0.7 }, layout: { visibility: $("ly-dosha").checked ? "visible" : "none" } });
+    // 引いたときの画像は区域が塊になって浸水の色と紛らわしいので、寄せたときだけ出す
+    map.addLayer({ id: `dosha-${i}`, type: "raster", source: `dosha-${i}`, minzoom: 8, paint: { "raster-opacity": 0.7 }, layout: { visibility: $("ly-dosha").checked ? "visible" : "none" } });
   });
 
   // 全国の線路
@@ -486,7 +472,16 @@ async function initMap() {
   layerToggles();
 }
 
+// 「表示」の項目の横に、面の色の見本
+const RISK_SW = [["F2E700", "注意"], ["FF2800", "警戒"], ["AA00AA", "危険"], ["0C000C", "災害切迫"]];
+function layerSwatches() {
+  const sw = (list) => list.map(([c, t]) => `<i style="background:#${c}" title="${t}"></i>`).join("");
+  $("sw-flood").innerHTML = sw(FLOOD_SW);
+  $("sw-dosha").innerHTML = sw(DOSHA_SW);
+  $("sw-risk").innerHTML = sw(RISK_SW);
+}
 function layerToggles() {
+  layerSwatches();
   const vis = (id, on) => map.getLayer(id) && map.setLayoutProperty(id, "visibility", on ? "visible" : "none");
   $("ly-net").onchange = (e) => vis("net", e.target.checked);
   $("ly-sta").onchange = (e) => { vis("stations", e.target.checked); vis("stations-label", e.target.checked); };
@@ -663,16 +658,8 @@ function legend() {
     rows.push(`<div><span class="ln" style="background:#0b7285"></span>コンテナ列車の経路</div>`);
     if (S.trip.L.some((l) => l[1] === "0")) rows.push(`<div><span class="ln" style="background:#e8590c"></span>駅とのトラック便</div>`);
   }
-  if (S.geo && S.step === 1) rows.push(`<div>線路の上<br><span class="ln" style="background:${FCOL[3]}"></span>浸水 3m 以上 <span class="ln" style="background:${FCOL[2]}"></span>0.5〜3m <span class="ln" style="background:${FCOL[4]}"></span>土砂</div>`);
-  // 面の色。スマホでは 1 行ずつ（凡例が地図を隠さないように）
-  const sw = (list) => list.map(([c]) => `<i style="background:#${c}"></i>`).join("");
-  if ($("ly-flood").checked) rows.push(narrow
-    ? `<div class="sw1">浸水想定 ${sw(FLOOD_SW)} 0.5m 未満→20m 以上</div>`
-    : `<p class="sub">面の色: 洪水浸水想定区域（想定最大規模）の深さ</p><div class="sw">${FLOOD_SW.map(([c, t]) => `<span><i style="background:#${c}"></i>${t}</span>`).join("")}</div>`);
-  if ($("ly-dosha").checked) rows.push(narrow
-    ? `<div class="sw1">土砂 ${sw(DOSHA_SW.slice(0, 3))} 警戒区域 ${sw(DOSHA_SW.slice(3))} 特別警戒</div>`
-    : `<p class="sub">面の色: 土砂災害警戒区域</p><div class="sw">${DOSHA_SW.map(([c, t]) => `<span><i style="background:#${c}"></i>${t}</span>`).join("")}</div>`);
-  if ($("ly-risk").checked) rows.push(`<p class="sub">面の色: キキクル（黄 注意・赤 警戒・紫 危険・黒 災害切迫）</p>`);
+  if (S.geo && S.step === 1) rows.push(`<div><span class="it"><span class="ln" style="background:${FCOL[3]}"></span>浸水3m以上</span> <span class="it"><span class="ln" style="background:${FCOL[2]}"></span>浸水</span> <span class="it"><span class="ln" style="background:${FCOL[4]}"></span>土砂</span></div>`);
+
   el.innerHTML = rows.join("");
 }
 
