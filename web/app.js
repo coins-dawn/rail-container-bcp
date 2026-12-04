@@ -1,4 +1,4 @@
-// 画面: 条件の入力・4 つの段階（普段 → 止まるかもしれない場所 → 止まったときの計画 → 事前協議のメモ）・地図
+// 画面: 条件の入力・3 つの段階（普段 → 危ない区間 → 代替案）・地図
 "use strict";
 
 const S = { trip: null, geo: null, step: 0, sections: [], groups: [], top: [], cut: null, res: null, planSel: 0, risk: null, floodRoad: {} };
@@ -9,7 +9,7 @@ const FCOL = { 1: "#e9c46a", 2: "#f4a261", 3: "#d62828", 4: "#8a5a2b" };  // 4: 
 const NONE_COL = "#6c757d";  // 代わりのトラックの、緊急輸送道路・重要物流道路でない所
 // 地図の文字。OpenFreeMap の文字のデータにある書体を指定する（既定の Open Sans は無く、英数字が出ない）
 const FONT = ["Noto Sans Regular"];
-const STEPS = ["普段", "危ない区間", "代替案", "協議メモ"];
+const STEPS = ["普段", "危ない区間", "代替案"];
 
 // サンプル: 発・着・列車（出線の時刻）・止める地点（任意）
 const SAMPLES = [
@@ -73,15 +73,15 @@ function renderStepper() {
   const el = $("stepper");
   el.hidden = !S.trip;
   el.innerHTML = STEPS.map((t, i) => {
-    const ok = i <= 1 || (i === 2 && S.cut) || (i === 3 && S.res);
+    const ok = i <= 1 || (i === 2 && S.cut);
     return `${i ? '<span class="arrow">›</span>' : ""}<button data-s="${i}" class="${S.step === i ? "on" : ""}" ${ok ? "" : "disabled"}>${i + 1} ${t}</button>`;
   }).join("");
   el.querySelectorAll("button").forEach((b) => b.onclick = () => go(+b.dataset.s));
 }
-function show(id) { ["v-empty", "v-normal", "v-risk", "v-plan", "v-memo"].forEach((v) => $(v).hidden = v !== id); }
+function show(id) { ["v-empty", "v-normal", "v-risk", "v-plan"].forEach((v) => $(v).hidden = v !== id); }
 function go(step) {
   S.step = step; renderStepper();
-  [renderNormal, renderRisk, renderPlan, renderMemo][step]();
+  [renderNormal, renderRisk, renderPlan][step]();
   $("res-body").scrollTop = 0;
   if (window.innerWidth <= 900) document.querySelector(".mapwrap").scrollIntoView({ behavior: "smooth", block: "start" });
   drawMap(); legend();
@@ -239,11 +239,6 @@ const PLAN_TXT = {
   B: { tag: "届け先までトラック", ic: "truck" },
   C: { tag: "最初からトラック", ic: "truck-fast" },
 };
-function planTitle(p) {
-  if (p.kind === "A") return `${shortName(p.X)} で降ろし、${shortName(p.Y)} までトラック、そこから列車`;
-  if (p.kind === "B") return `${shortName(p.X)} で降ろし、${shortName(p.Y)} までトラック`;
-  return `はじめから ${shortName(p.X)} → ${shortName(p.Y)} をトラックで`;
-}
 // 駅 ―トラック― 駅 ―列車― 駅 の並び
 function planRoute(p) {
   const pt = (c) => `<span class="pt">${esc(shortName(c))}</span>`;
@@ -282,56 +277,9 @@ function renderPlan() {
         <span class="route">${planRoute(p)}</span>
         <span class="chips">${planChips(p)}</span>
       </button>`).join("")}
-    <button class="next" id="to-memo">協議メモにする<span class="ic ic-chevron-right"></span></button>
     <button class="next alt" id="back-risk">止まる場所を選び直す</button>`;
   $("v-plan").querySelectorAll(".plan").forEach((b) => b.onclick = () => { S.planSel = +b.dataset.i; renderPlan(); drawMap(); legend(); fitPlan(); });
-  $("to-memo").onclick = () => go(3);
   $("back-risk").onclick = () => go(1);
-}
-
-// 事前協議のメモ
-function memoText() {
-  const t = S.trip, o = t.L[0][0], d = t.L[t.L.length - 1][2];
-  const p = S.res.plans[S.planSel], leg = S.geo.legs[S.cut.leg];
-  const worst = Math.max(...S.res.plans.map((x) => x.delay));
-  return { o, d, p, leg, worst };
-}
-function renderMemo() {
-  show("v-memo");
-  if (!S.res) return;
-  const { o, d, p } = memoText();
-  const alt = S.res.plans.filter((x) => x !== p);
-  const fill = `<span class="fill">　</span>`;
-  $("v-memo").innerHTML = `
-    <div class="memo" id="memo">
-      <h3>事前協議メモ</h3>
-      <dl>
-        <dt>運び方</dt><dd>${esc(shortName(o))} → ${esc(shortName(d))}（${fmtHM(S.trip.o)} 発・${fmtT(S.trip.h)} 着）</dd>
-        <dt>止まる所</dt><dd>${esc(placeLabel(S.cut.leg, S.cut.km))}</dd>
-        <dt>第一案</dt><dd><b>${esc(planTitle(p))}</b><br>${fmtT(p.hand)} 着（${fmtDelayS(p.delay)}）</dd>
-        <dt>ほかの案</dt><dd>${alt.map((x) => `${esc(PLAN_TXT[x.kind].tag)}（${fmtDelayS(x.delay)}）`).join("<br>")}</dd>
-      </dl>
-      <h3>決めておくこと</h3>
-      <ol>
-        <li>切り替えの合図 ${fill}<span class="d">例: キキクルで経路の近くが「警戒」</span></li>
-        <li>トラック ${esc(shortName(p.X))} → ${esc(shortName(p.Y))}（${Math.round(p.road.km)}km）1 日 ${fill} 台・手配先 ${fill}</li>
-        ${p.road.ferries.length ? `<li>フェリーの予約（${p.road.ferries.map(([n]) => esc(n)).join("・")}）</li>` : ""}
-        ${p.road.kmNone >= 1 ? `<li>指定のない道 ${Math.round(p.road.kmNone)}km の回り道 ${fill}</li>` : ""}
-        <li>荷役できるか: ${esc(shortName(p.X))}${p.kind === "A" ? `・${esc(shortName(p.Y))}` : ""}</li>
-        <li>着荷主の了解: ${fmtDelayS(p.delay)} まで</li>
-        <li>増える費用の分担 ${fill}</li>
-        <li>連絡の順: JR貨物 → 通運事業者 → 荷主 → 着荷主</li>
-      </ol>
-    </div>
-    <div class="row-btn">
-      <button id="print"><span class="ic ic-printer"></span>印刷</button>
-      <button id="copy"><span class="ic ic-content-copy"></span>コピー</button>
-    </div>`;
-  $("print").onclick = () => window.print();
-  $("copy").onclick = async () => {
-    const txt = $("memo").innerText;
-    try { await navigator.clipboard.writeText(txt); $("copy").innerHTML = '<span class="ic ic-content-copy"></span>コピーしました'; } catch (e) { /* 使えない環境では何もしない */ }
-  };
 }
 
 // ------------------------------------------------------------------ 地図
