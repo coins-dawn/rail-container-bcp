@@ -16,14 +16,13 @@
 </header>
 <div class="app">
   <aside class="pane" id="pane">
-    <label class="sample">サンプルの条件<select id="sample"></select></label>
     <form id="form" class="card" onsubmit="return false">
       <label>発の駅（コンテナを出す駅）<select id="from"></select></label>
       <label>着の駅（コンテナを受け取る駅）<select id="to"></select></label>
       <label>使う列車（コンテナを出す時刻）<select id="trip"></select></label>
       <button type="submit" id="go" disabled>運び方を見る</button>
     </form>
-    <p class="pane-note">駅を選ぶと、普段の運び方と、途中で止まったときの代わりの運び方を地図に出します。</p>
+    <p class="pane-note">駅を選ぶと、普段の運び方と、途中で止まったときの代わりの運び方を地図に出します。地図の駅を押しても、発・着の駅に選べます。</p>
   </aside>
 
   <section class="mid" id="mid">
@@ -32,7 +31,7 @@
       <section id="v-empty" class="empty-res">
         <span class="ic ic-train-car-container"></span>
         <p>結果がここに表示されます</p>
-        <p class="sub">左で発の駅・着の駅・使う列車を選んで「運び方を見る」を押してください。「サンプルの条件」を選ぶと、条件が入ります。</p>
+        <p class="sub">発の駅・着の駅・使う列車を選んで「運び方を見る」を押してください。地図の駅を押しても、発・着の駅に選べます。</p>
       </section>
       <section id="v-normal" hidden></section>
       <section id="v-risk" hidden></section>
@@ -48,7 +47,7 @@
       <div class="layers-body" id="layers-body">
         <label><input type="checkbox" id="ly-net" checked>コンテナ列車の線路（全国）</label>
         <label><input type="checkbox" id="ly-sta" checked>貨物駅</label>
-        <label><input type="checkbox" id="ly-flood">洪水浸水想定区域（想定最大規模）</label>
+        <label><input type="checkbox" id="ly-flood" checked>洪水浸水想定区域（想定最大規模）</label>
         <label><input type="checkbox" id="ly-risk">今の雨の危険度（キキクル）</label>
       </div>
     </div>

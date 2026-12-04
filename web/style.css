@@ -23,11 +23,8 @@ button { font: inherit; cursor: pointer; }
 .mapwrap { position: absolute; inset: 0; z-index: 1; }
 #map { position: absolute; inset: 0; }
 
-.sample { display: block; font-size: 12px; color: var(--brand-dark); font-weight: 700; margin-bottom: 10px; }
-.sample select { border: 2px solid var(--brand); font-weight: 400; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
-form label, .sample { display: block; font-size: 12px; color: var(--sub); margin-bottom: 10px; }
-.sample { color: var(--brand-dark); font-weight: 700; }
+form label { display: block; font-size: 12px; color: var(--sub); margin-bottom: 10px; }
 select { display: block; width: 100%; margin-top: 4px; padding: 8px; font-size: 15px; border: 1px solid #c5ccd3; border-radius: 6px; background: #fff; color: var(--ink); }
 #go { width: 100%; padding: 11px; font-size: 16px; font-weight: 700; color: #fff; background: var(--brand); border: 0; border-radius: 8px; }
 #go:disabled { opacity: .45; cursor: default; }
@@ -92,6 +89,21 @@ select { display: block; width: 100%; margin-top: 4px; padding: 8px; font-size: 
 .row-btn button { flex: 1; padding: 10px; border-radius: 8px; border: 1.5px solid var(--brand); background: #fff; color: var(--brand); font-weight: 700; display: inline-flex; gap: 6px; justify-content: center; align-items: center; }
 
 /* 地図の上 */
+.maplibregl-popup.st-pop { z-index: 3; }  /* 「表示」・凡例より手前 */
+.st-pop .maplibregl-popup-content { padding: 10px 12px 8px; border-radius: 10px; font-size: 13px; line-height: 1.5; box-shadow: 0 2px 12px rgba(0,0,0,.2); }
+.st-pop .maplibregl-popup-close-button { font-size: 18px; padding: 0 6px; }
+.st-pop .nm { font-weight: 700; font-size: 14px; margin: 0 18px 2px 0; }
+.st-pop .kd { font-size: 11px; color: var(--sub); margin-bottom: 6px; }
+.st-pop .acts { display: flex; flex-direction: column; gap: 6px; }
+.st-pop .acts button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 10px; border-radius: 8px; border: 1.5px solid var(--line); background: #fff; color: var(--ink); font-size: 13px; font-weight: 700; text-align: left; }
+.st-pop .acts button:not(:disabled):hover { border-color: #adb5bd; }
+.st-pop .acts button:disabled { cursor: default; color: var(--sub); font-weight: 400; background: #f8f9fa; }
+.st-pop .why { display: block; font-size: 11px; font-weight: 400; color: var(--sub); }
+.sg { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 20px; height: 20px; border-radius: 50%; color: #fff; font-size: 12px; font-weight: 700; }
+.sg.s { background: #1e8e3e; } .sg.g { background: #ea4335; }
+button:disabled .sg { opacity: .45; }
+.st-pop .near { margin-top: 8px; font-size: 11px; color: var(--sub); display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.st-pop .near button { border: 1px solid var(--line); background: #fff; border-radius: 99px; padding: 1px 8px; font-size: 11px; color: var(--brand-dark); }
 .layers { position: absolute; top: 12px; left: var(--float); background: rgba(255,255,255,.96); border: 1px solid var(--line); border-radius: 10px; padding: 6px 12px; font-size: 13px; box-shadow: 0 1px 4px rgba(0,0,0,.08); z-index: 2; }
 .layers-ttl { font-size: 12px; color: var(--sub); display: flex; gap: 4px; align-items: center; border: 0; background: none; padding: 2px 0; }
 .layers label { display: flex; gap: 6px; align-items: center; padding: 2px 0; cursor: pointer; }
@@ -101,6 +113,8 @@ select { display: block; width: 100%; margin-top: 4px; padding: 8px; font-size: 
 .legend .ln.dash { background: repeating-linear-gradient(90deg, var(--truck) 0 6px, transparent 6px 9px) !important; }
 .legend .dot { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; border: 2px solid #fff; box-shadow: 0 0 0 1px #868e96; }
 .legend .sub { margin: 0; font-size: 11px; }
+.legend .sw { display: flex; flex-wrap: wrap; gap: 1px 8px; font-size: 11px; }
+.legend .sw i { display: inline-block; width: 10px; height: 10px; margin-right: 3px; vertical-align: -1px; opacity: .75; border: 1px solid rgba(0,0,0,.12); }
 
 .ic { display: inline-block; width: 18px; height: 18px; background: currentColor; -webkit-mask: var(--m) center / contain no-repeat; mask: var(--m) center / contain no-repeat; vertical-align: -3px; flex: none; }
 .ic-train-car-container { --m: url(icons/train-car-container.svg); }
