@@ -15,12 +15,11 @@ button { font: inherit; cursor: pointer; }
 .top .about { font-size: 14px; color: var(--ink); text-decoration: none; display: inline-flex; gap: 4px; align-items: center; }
 .top .about:hover { text-decoration: underline; }
 
-/* 地図を背景いっぱいに敷き、左右にペインを浮かべる */
-.app { position: relative; height: calc(100vh - var(--head)); --gap: 12px; --w1: 330px; --w2: 380px; --float: calc(var(--gap) * 2 + var(--w1)); }
-.app .maplibregl-ctrl-top-right, .app .maplibregl-ctrl-bottom-right { right: calc(var(--w2) + var(--gap) * 2); }
+/* 地図を背景いっぱいに敷き、左に 2 つのペイン（条件・結果）を上から下まで並べて浮かべる */
+.app { position: relative; height: calc(100vh - var(--head)); --gap: 12px; --w1: 330px; --w2: 380px; --float: calc(var(--gap) * 3 + var(--w1) + var(--w2)); }
 .pane, .mid { position: absolute; top: var(--gap); bottom: var(--gap); z-index: 2; border-radius: 12px; box-shadow: 0 4px 18px rgba(0,0,0,.16); border: 1px solid rgba(0,0,0,.06); overflow: hidden; }
-.pane { left: var(--gap); width: var(--w1); overflow-y: auto; padding: 12px 12px 20px; background: rgba(244,251,252,.97); bottom: auto; max-height: calc(100% - var(--gap) * 2); }
-.mid { right: var(--gap); width: var(--w2); background: #f7fbfc; display: flex; flex-direction: column; }
+.pane { left: var(--gap); width: var(--w1); overflow-y: auto; padding: 12px 12px 20px; background: rgba(244,251,252,.97); }
+.mid { left: calc(var(--gap) * 2 + var(--w1)); width: var(--w2); background: #f7fbfc; display: flex; flex-direction: column; }
 .mapwrap { position: absolute; inset: 0; z-index: 1; }
 #map { position: absolute; inset: 0; }
 
@@ -134,7 +133,6 @@ select { display: block; width: 100%; margin-top: 4px; padding: 8px; font-size: 
   .app { display: flex; flex-direction: column; height: auto; --float: 10px; }
   .pane, .mid { position: static; width: auto; max-height: none; border-radius: 0; box-shadow: none; border: 0; border-bottom: 1px solid var(--line); overflow: visible; }
   .pane { order: 1; } .mapwrap { order: 2; position: relative; inset: auto; height: 58vh; } .mid { order: 3; }
-  .app .maplibregl-ctrl-top-right, .app .maplibregl-ctrl-bottom-right { right: 0; }
   .res-body { overflow: visible; }
   .empty-res { padding: 28px 18px 30px; }
   .layers { top: 10px; left: 10px; }
@@ -142,7 +140,9 @@ select { display: block; width: 100%; margin-top: 4px; padding: 8px; font-size: 
   .legend { bottom: 26px; left: 10px; max-width: 62%; font-size: 11px; padding: 6px 10px; }
   .stepper { position: sticky; top: 0; z-index: 3; }
 }
-@media (min-width: 901px) { .layers-ttl { pointer-events: none; } }
+/* PC でも地図の幅が狭いうちは「表示」を畳んでおく（押すと開く） */
+@media (min-width: 901px) and (max-width: 1279px) { .layers:not(.open) .layers-body { display: none; } }
+@media (min-width: 1280px) { .layers-ttl { pointer-events: none; } }
 @media print {
   .top, .pane, .mapwrap, .stepper, .row-btn, .next { display: none !important; }
   .app, .mid { position: static; height: auto; width: auto; box-shadow: none; border: 0; }

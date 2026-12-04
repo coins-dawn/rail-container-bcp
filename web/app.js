@@ -349,7 +349,9 @@ const line = (coords, props = {}) => ({ type: "Feature", geometry: { type: "Line
 const point = (c, props = {}) => ({ type: "Feature", geometry: { type: "Point", coordinates: c }, properties: props });
 
 async function initMap() {
-  map = new maplibregl.Map({ container: "map", style: await baseStyle(), center: [137.5, 36.2], zoom: 4.6, attributionControl: false, minZoom: 3.5 });
+  // 広い画面では、はじめに日本全体をペインの右の地図に収める
+  const view = window.innerWidth > 900 ? { bounds: [[129, 31], [145.8, 45.5]], fitBoundsOptions: { padding: fitPad(30, 10) } } : { center: [137.5, 36.2], zoom: 4.6 };
+  map = new maplibregl.Map({ container: "map", style: await baseStyle(), ...view, attributionControl: false, minZoom: 3.5 });
   map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
   map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution:
     `<a href="https://ckan.odpt.org/dataset/jrfreight_chonly_container" target="_blank" rel="noopener">ODPT（JR貨物 コンテナ時刻表）</a>・<a href="https://disaportal.gsi.go.jp/" target="_blank" rel="noopener">ハザードマップポータル</a>・<a href="https://www.jma.go.jp/bosai/risk/" target="_blank" rel="noopener">気象庁</a>・<a href="about.html">出典</a>` }), "bottom-right");
@@ -459,16 +461,20 @@ function fitPlan() {
   const leg = S.geo.legs[S.cut.leg];
   fitPoints(p.road.pts.concat([pointAt(leg.shape.pts, leg.shape.cum, S.cut.km)]));
 }
+// 広い画面では左に 2 つのペインが並ぶので、地図の見える所はその右側だけ
+function fitPad(wideV, narrowV) {
+  if (window.innerWidth <= 900) return { top: narrowV, bottom: narrowV, left: narrowV, right: narrowV };
+  const edge = document.getElementById("mid").getBoundingClientRect().right;
+  return { top: wideV, bottom: wideV, left: edge + wideV, right: wideV };
+}
 function fitPoints(pts) {
   const b = pts.reduce((bb, p) => bb.extend(p), new maplibregl.LngLatBounds(pts[0], pts[0]));
-  const wide = window.innerWidth > 900;
-  map.fitBounds(b, { padding: wide ? { top: 80, bottom: 80, left: 400, right: 440 } : { top: 60, bottom: 60, left: 60, right: 60 }, duration: 600, maxZoom: 10 });
+  map.fitBounds(b, { padding: fitPad(70, 60), duration: 600, maxZoom: 10 });
 }
 function fitRoute(extra = []) {
   const pts = S.geo.legs.flatMap((l) => l.shape.pts).concat(extra);
   const b = pts.reduce((bb, p) => bb.extend(p), new maplibregl.LngLatBounds(pts[0], pts[0]));
-  const wide = window.innerWidth > 900;
-  map.fitBounds(b, { padding: wide ? { top: 60, bottom: 60, left: 380, right: 420 } : { top: 40, bottom: 40, left: 30, right: 30 }, duration: 600, maxZoom: 11 });
+  map.fitBounds(b, { padding: fitPad(50, 35), duration: 600, maxZoom: 11 });
 }
 
 function drawMap() {
