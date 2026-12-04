@@ -1,7 +1,7 @@
 // 経路・止まったときの代わりの運び方・トラックの運転時間の計算（画面に依存しない部分）
 "use strict";
 
-const DATA = { stations: null, byCode: {}, segs: null, routes: {}, truck: {} };
+const DATA = { stations: null, byCode: {}, segs: null, routes: {}, truck: {}, roadGeo: {} };
 
 // 仮定（about.html に同じ値を書く）
 const ASSUME = {
@@ -103,18 +103,28 @@ async function truckFrom(code) {
 }
 
 // 道路の経路（OSRM で前もって計算。フェリーを含む）
-function roadOf(r, rev) {
-  const [km, min, p, seq, ferries] = r;
-  const pts = decodePolyline(p);
+// 形は組ごとのファイル（道から 30m 以内に間引いた全部の点）。使う組の分だけ取りに行く
+function roadGeo(k) {
+  if (!DATA.roadGeo[k]) {
+    DATA.roadGeo[k] = fetch(`data/truck/geo/${k}.txt`)
+      .then((r) => { if (!r.ok) throw new Error(k); return r.text(); })
+      .then(decodePolyline)
+      .catch((e) => { delete DATA.roadGeo[k]; throw e; });
+  }
+  return DATA.roadGeo[k];
+}
+async function roadOf(r, k, rev) {
+  const [km, min, seq, ferries] = r;
+  const pts = (await roadGeo(k)).slice();
   return { km, min, pts: rev ? pts.reverse() : pts, seq: seq ? (rev ? seq.slice().reverse() : seq) : [min], ferries: ferries ? (rev ? ferries.slice().reverse() : ferries) : [] };
 }
 async function roadRoute(a, b) {
   const A = DATA.byCode[a];
   if (a === b) return { km: 0, min: 0, pts: [[A.lon, A.lat], [A.lon, A.lat]], seq: [0], ferries: [] };
   const t = await truckFrom(a);
-  if (t[b]) return roadOf(t[b], false);
+  if (t[b]) return roadOf(t[b], `${a}-${b}`, false);
   const t2 = await truckFrom(b);
-  if (t2[a]) return roadOf(t2[a], true);
+  if (t2[a]) return roadOf(t2[a], `${b}-${a}`, true);
   return null;
 }
 
