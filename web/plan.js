@@ -63,33 +63,37 @@ function legShape(a, b) {
     const A = DATA.byCode[a], B = DATA.byCode[b];
     const pts = [[A.lon, A.lat], [B.lon, B.lat]];
     const len = hav(pts[0], pts[1]);
-    return { pts, cum: [0, len], len, near: [[a, 0], [b, len]], fl: [], truck: true };
+    return { pts, cum: [0, len], len, near: [[a, 0], [b, len]], fl: [], ds: [], truck: true };
   }
   if (!s._pts) { s._pts = decodePolyline(s.p); s._cum = cumKm(s._pts); }
   // 形を間引いたぶん長さが少し縮むので、データの長さ（間引く前）に合わせて伸ばす
   const scale = s.len / (s._cum[s._cum.length - 1] || 1);
-  let pts = s._pts, cum = s._cum.map((c) => c * scale), near = s.near, fl = s.fl || [];
+  let pts = s._pts, cum = s._cum.map((c) => c * scale), near = s.near, fl = s.fl || [], ds = s.ds || [];
   if (a > b) {
     pts = pts.slice().reverse();
     cum = cum.map((c) => s.len - c).reverse();
     near = near.map(([c, k]) => [c, s.len - k]).reverse();
     fl = fl.map(([x, y, c]) => [s.len - y, s.len - x, c]).reverse();
+    ds = ds.map(([x, y, c]) => [s.len - y, s.len - x, c]).reverse();
   }
-  return { pts, cum, len: s.len, near, fl, truck: !!s.truck };
+  return { pts, cum, len: s.len, near, fl, ds, truck: !!s.truck };
 }
 
 async function loadJSON(url) { const r = await fetch(url); if (!r.ok) throw new Error(url); return r.json(); }
 
 async function loadBase() {
-  const [st, sg, fl] = await Promise.all([loadJSON("data/stations.json"), loadJSON("data/segments.json"), loadJSON("data/flood.json").catch(() => ({}))]);
+  const [st, sg, fl, ds] = await Promise.all([loadJSON("data/stations.json"), loadJSON("data/segments.json"),
+    loadJSON("data/flood.json").catch(() => ({})), loadJSON("data/dosha.json").catch(() => ({}))]);
   DATA.stations = st; st.forEach((s) => DATA.byCode[s.c] = s); DATA.segs = sg;
-  // 浸水想定: 100m 単位の [前の終わりからの間, 長さ×2＋(段階−2)] の並び → [始め km, 終わり km, 段階]
-  for (const [k, arr] of Object.entries(fl)) {
-    if (!sg[k]) continue;
+  // 100m 単位の [前の終わりからの間, 長さ×2＋(段階−base)] の並び → [始め km, 終わり km, 段階]
+  const unpack = (arr, base) => {
     const runs = []; let pos = 0;
-    for (let i = 0; i < arr.length; i += 2) { const a = pos + arr[i], b = a + (arr[i + 1] >> 1); runs.push([a / 10, b / 10, (arr[i + 1] & 1) + 2]); pos = b; }
-    sg[k].fl = runs;
-  }
+    for (let i = 0; i < arr.length; i += 2) { const a = pos + arr[i], b = a + (arr[i + 1] >> 1); runs.push([a / 10, b / 10, (arr[i + 1] & 1) + base]); pos = b; }
+    return runs;
+  };
+  // 浸水想定（段階 2: 0.5〜3m、3: 3m 以上）・土砂災害警戒区域（段階 1: 警戒区域、2: 特別警戒区域）
+  for (const [k, arr] of Object.entries(fl)) if (sg[k]) sg[k].fl = unpack(arr, 2);
+  for (const [k, arr] of Object.entries(ds)) if (sg[k]) sg[k].ds = unpack(arr, 1);
 }
 
 async function routesFrom(code) {
@@ -102,25 +106,37 @@ async function truckFrom(code) {
   return DATA.truck[code];
 }
 
-// 道路の経路（OSRM で前もって計算。フェリーを含む）
-// 形は組ごとのファイル（道から 30m 以内に間引いた全部の点）。使う組の分だけ取りに行く
+// 道路の経路（OSRM で前もって計算。フェリーを含む。緊急輸送道路・重要物流道路を選びやすくしてある）
+// 形は組ごとのファイル { p: 形（道から 30m 以内に間引いた点）, r: [[点の番号, 段], ...] }。使う組の分だけ取りに行く
+// 段 1〜3 = 緊急輸送道路・重要物流道路、0 = 指定のない道、9 = フェリー
 function roadGeo(k) {
   if (!DATA.roadGeo[k]) {
-    DATA.roadGeo[k] = fetch(`data/truck/geo/${k}.txt`)
-      .then((r) => { if (!r.ok) throw new Error(k); return r.text(); })
-      .then(decodePolyline)
+    DATA.roadGeo[k] = loadJSON(`data/truck/geo/${k}.json`)
+      .then((g) => ({ pts: decodePolyline(g.p), r: g.r }))
       .catch((e) => { delete DATA.roadGeo[k]; throw e; });
   }
   return DATA.roadGeo[k];
 }
 async function roadOf(r, k, rev) {
   const [km, min, seq, ferries] = r;
-  const pts = (await roadGeo(k)).slice();
-  return { km, min, pts: rev ? pts.reverse() : pts, seq: seq ? (rev ? seq.slice().reverse() : seq) : [min], ferries: ferries ? (rev ? ferries.slice().reverse() : ferries) : [] };
+  const g = await roadGeo(k), n = g.pts.length;
+  const pts = g.pts.slice();
+  // 段の並び [始めの点, 終わりの点, 段]
+  let runs = g.r.map(([i, t], j) => [i, j + 1 < g.r.length ? g.r[j + 1][0] : n - 1, t]);
+  if (rev) { pts.reverse(); runs = runs.map(([a, b, t]) => [n - 1 - b, n - 1 - a, t]).reverse(); }
+  return withTiers({ km, min, pts, runs, seq: seq ? (rev ? seq.slice().reverse() : seq) : [min], ferries: ferries ? (rev ? ferries.slice().reverse() : ferries) : [] });
+}
+function withTiers(road) {
+  const cum = cumKm(road.pts), kmT = {};
+  road.runs.forEach(([a, b, t]) => kmT[t] = (kmT[t] || 0) + cum[b] - cum[a]);
+  const drive = Object.entries(kmT).filter(([t]) => t !== "9").reduce((x, [, v]) => x + v, 0);
+  road.prio = drive > 0 ? ((kmT[1] || 0) + (kmT[2] || 0) + (kmT[3] || 0)) / drive : 1;  // 運転する道のうち、優先して開ける道の割合
+  road.kmNone = kmT[0] || 0;
+  return road;
 }
 async function roadRoute(a, b) {
   const A = DATA.byCode[a];
-  if (a === b) return { km: 0, min: 0, pts: [[A.lon, A.lat], [A.lon, A.lat]], seq: [0], ferries: [] };
+  if (a === b) return withTiers({ km: 0, min: 0, pts: [[A.lon, A.lat], [A.lon, A.lat]], runs: [[0, 1, 1]], seq: [0], ferries: [] });
   const t = await truckFrom(a);
   if (t[b]) return roadOf(t[b], `${a}-${b}`, false);
   const t2 = await truckFrom(b);
@@ -161,20 +177,24 @@ function tripGeometry(trip) {
   return { legs, len: off };
 }
 
-// 浸水想定の区間を、経路の順にまとめる（近い切れ目は 1 つにする）
-function floodSections(geo, minClass = 2) {
+// 浸水想定（0.5m 以上）と土砂災害警戒区域の区間を、経路の順にまとめる（近い切れ目は 1 つにする）
+// km: 0.5m 以上の浸水想定、km3: そのうち 3m 以上、kd: 土砂災害警戒区域（特別警戒区域を含む）
+function hazardSections(geo) {
   const out = [];
   geo.legs.forEach((l, li) => {
     if (l.tr === "0") return;
+    const iv = l.shape.fl.filter(([, , c]) => c >= 2).map(([x, y, c]) => [x, y, "f", c])
+      .concat((l.shape.ds || []).map(([x, y, c]) => [x, y, "d", c])).sort((p, q) => p[0] - q[0]);
     let cur = null;
-    for (const [x, y, c] of l.shape.fl) {
-      if (c < minClass) continue;
-      if (cur && x - cur.to < 1.0) { cur.to = y; cur.max = Math.max(cur.max, c); cur.km += y - x; if (c >= 3) cur.km3 += y - x; }
-      else { if (cur) out.push(cur); cur = { leg: li, from: x, to: y, max: c, km: y - x, km3: c >= 3 ? y - x : 0 }; }
+    for (const [x, y, k, c] of iv) {
+      if (!cur || x - cur.to >= 1.0) { if (cur) out.push(cur); cur = { leg: li, from: x, to: y, max: 0, km: 0, km3: 0, kd: 0 }; }
+      cur.to = Math.max(cur.to, y);
+      if (k === "f") { cur.km += y - x; if (c >= 3) cur.km3 += y - x; cur.max = Math.max(cur.max, c); }
+      else cur.kd += y - x;
     }
     if (cur) out.push(cur);
   });
-  return out.filter((s) => s.km >= 0.2);
+  return out.filter((s) => s.km + s.kd >= 0.2);
 }
 
 function floodTotals(geo) {

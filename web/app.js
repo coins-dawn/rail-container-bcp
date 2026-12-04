@@ -5,7 +5,8 @@ const S = { trip: null, geo: null, step: 0, sections: [], groups: [], top: [], c
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const CLS = { 1: "0.5m 未満", 2: "0.5〜3m", 3: "3m 以上" };
-const FCOL = { 1: "#e9c46a", 2: "#f4a261", 3: "#d62828" };
+const FCOL = { 1: "#e9c46a", 2: "#f4a261", 3: "#d62828", 4: "#8a5a2b" };  // 4: 土砂災害警戒区域（線路の上）
+const NONE_COL = "#6c757d";  // 代わりのトラックの、緊急輸送道路・重要物流道路でない所
 // 地図の文字。OpenFreeMap の文字のデータにある書体を指定する（既定の Open Sans は無く、英数字が出ない）
 const FONT = ["Noto Sans Regular"];
 const STEPS = ["普段の運び方", "止まるかもしれない場所", "止まったときの計画", "事前協議のメモ"];
@@ -88,8 +89,8 @@ function go(step) {
 }
 
 async function run(trip, cutAt) {
-  S.trip = trip; S.geo = tripGeometry(trip); S.cut = null; S.res = null; S.planSel = 0; S.risk = null; S.floodRoad = {}; S.truckFlood = null; S.normalTruck = null;
-  S.sections = floodSections(S.geo, 2);
+  S.trip = trip; S.geo = tripGeometry(trip); S.cut = null; S.res = null; S.planSel = 0; S.risk = null; S.floodRoad = {}; S.truckFlood = null; S.truckDosha = null; S.normalTruck = null;
+  S.sections = hazardSections(S.geo);
   S.groups = groupSections(S.sections);
   S.top = topGroups(S.groups, 5);
   if (cutAt) {
@@ -160,14 +161,25 @@ function groupSections(secs) {
   for (const s of secs) {
     const label = secLabel(s), off = S.geo.legs[s.leg].off;
     const g = out.length && out[out.length - 1].label === label && out[out.length - 1].leg === s.leg ? out[out.length - 1] : null;
-    if (g) { g.km += s.km; g.km3 += s.km3; g.max = Math.max(g.max, s.max); g.to = off + s.to; if (s.km > g.best) { g.best = s.km; g.cut = { leg: s.leg, km: (s.from + s.to) / 2 }; } }
-    else out.push({ label, leg: s.leg, km: s.km, km3: s.km3, max: s.max, from: off + s.from, to: off + s.to, best: s.km, cut: { leg: s.leg, km: (s.from + s.to) / 2 } });
+    const w = s.km3 + s.kd + s.km / 10;  // 止める地点は、深い浸水か土砂の区間がいちばん長い所
+    if (g) { g.km += s.km; g.km3 += s.km3; g.kd += s.kd; g.max = Math.max(g.max, s.max); g.to = off + s.to; if (w > g.best) { g.best = w; g.cut = { leg: s.leg, km: (s.from + s.to) / 2 }; } }
+    else out.push({ label, leg: s.leg, km: s.km, km3: s.km3, kd: s.kd, max: s.max, from: off + s.from, to: off + s.to, best: w, cut: { leg: s.leg, km: (s.from + s.to) / 2 } });
   }
   return out;
 }
 function topGroups(groups, n) {
-  // 深い浸水（3m 以上）の想定が長い順。同じなら 0.5m 以上の長さの順
-  return groups.map((g, i) => i).sort((x, y) => (groups[y].km3 - groups[x].km3) || (groups[y].km - groups[x].km)).slice(0, n);
+  // 深い浸水（3m 以上）の想定と、土砂災害警戒区域を通る長さの合計が長い順。同じなら 0.5m 以上の浸水の長さの順
+  const w = (g) => g.km3 + g.kd;
+  return groups.map((g, i) => i).sort((x, y) => (w(groups[y]) - w(groups[x])) || (groups[y].km - groups[x].km)).slice(0, n);
+}
+// 区間の色: 3m 以上の浸水が 0.5km 以上なら赤、土砂のほうが長ければ茶、それ以外は橙
+function grpClass(g) { return g.km3 >= 0.5 ? 3 : g.kd > g.km ? 4 : 2; }
+function grpChips(g) {
+  const c = [];
+  if (g.km3 >= 0.1) c.push(`<span class="chip f3">浸水 3m 以上 ${g.km3.toFixed(1)}km</span>`);
+  else if (g.km >= 0.1) c.push(`<span class="chip f2">浸水 0.5〜3m ${g.km.toFixed(1)}km</span>`);
+  if (g.kd >= 0.1) c.push(`<span class="chip fd">土砂 ${g.kd.toFixed(1)}km</span>`);
+  return c.join(" ");
 }
 function renderRisk() {
   show("v-risk");
@@ -176,18 +188,18 @@ function renderRisk() {
   const rest = groups.length - top.length;
   $("v-risk").innerHTML = `
     <h2><span class="ic ic-map-marker-alert-outline c-f3"></span>止まるかもしれない場所</h2>
-    <p class="sub">いちばん大きな雨（想定最大規模）で川があふれたとき、浸水が想定される区間です。備えを考える場所の候補として見てください。運休の見込みではありません。</p>
+    <p class="sub">いちばん大きな雨（想定最大規模）で川があふれたときに浸水が想定される区間と、土砂災害警戒区域を通る区間です。備えを考える場所の候補として見てください。運休の見込みではありません。</p>
     <div class="box"><span class="ic ic-weather-pouring c-rail"></span> <b>今の雨</b>
       <div id="risk-now">${riskHtml}</div></div>
-    ${groups.length ? `<p class="sub"><b>深い浸水（3m 以上）の想定が長い順に、駅と駅のあいだを ${top.length} つ</b>出しています。「ここで止まったら」を 1 つ選んでください。</p>` : ""}
+    ${groups.length ? `<p class="sub"><b>深い浸水（3m 以上）の想定と土砂災害警戒区域を通る長さの合計が長い順に、駅と駅のあいだを ${top.length} つ</b>出しています。「ここで止まったら」を 1 つ選んでください。</p>` : ""}
     <div id="sec-list">${groups.length ? top.map((i, r) => { const g = groups[i]; return `
       <button class="sec ${S.cut && S.cut.grp === i ? "sel" : ""}" data-i="${i}">
-        <div class="ttl"><span class="rank f${g.km3 >= 0.5 ? 3 : 2}">${r + 1}</span>${esc(g.label)}</div>
-        <span class="chip f${g.km3 >= 0.5 ? 3 : 2}">${g.km3 >= 0.5 ? `3m 以上 ${g.km3.toFixed(1)}km` : "0.5〜3m"}</span> 0.5m 以上の想定が ${g.km.toFixed(1)}km
+        <div class="ttl"><span class="rank f${grpClass(g) === 4 ? "d" : grpClass(g)}">${r + 1}</span>${esc(g.label)}</div>
+        ${grpChips(g)}
         <div class="d sub">発から ${Math.round(g.from)}〜${Math.round(g.to)}km</div>
-      </button>`; }).join("") : `<p class="note">この経路の線路には、0.5m 以上の浸水が想定される区間は見つかりませんでした。地図の線を押すと、任意の場所で止めて計画を作れます。</p>`}</div>
-    ${rest > 0 ? `<p class="note">ほかに浸水が想定される駅と駅のあいだが ${rest} あります（地図の色の付いた所）。地図の線を押すと、どこでも止めて計画を作れます。</p>` : ""}
-    <p class="note">浸水想定は国土地理院 ハザードマップポータルの「洪水浸水想定区域（想定最大規模）」を線路の上で読んだもの（1 画素およそ 30m）。土砂災害・高潮・内水は入っていません。</p>`;
+      </button>`; }).join("") : `<p class="note">この経路の線路には、0.5m 以上の浸水が想定される区間も、土砂災害警戒区域を通る区間も見つかりませんでした。地図の線を押すと、任意の場所で止めて計画を作れます。</p>`}</div>
+    ${rest > 0 ? `<p class="note">ほかに浸水か土砂災害の想定がある駅と駅のあいだが ${rest} あります（地図の色の付いた所）。地図の線を押すと、どこでも止めて計画を作れます。</p>` : ""}
+    <p class="note">国土地理院 ハザードマップポータルの「洪水浸水想定区域（想定最大規模）」と「土砂災害警戒区域（土石流・急傾斜地の崩壊・地すべり）」を、線路の上で読んだもの（1 画素およそ 30m）。トンネルの中も地上と同じに数えています。高潮・内水は入っていません。</p>`;
   $("v-risk").querySelectorAll(".sec").forEach((b) => b.onclick = () => pickGroup(+b.dataset.i));
 }
 async function pickGroup(i) {
@@ -202,13 +214,13 @@ function ferryTxt(road) {
 function truckFloodHtml() {
   const f = S.truckFlood;
   if (!f) return `<span class="sub">調べています…</span>`;
-  const t = S.normalTruck.road;
-  return `（${Math.round(t.km)}km）<span class="chip f3">3m 以上</span> ${(f[3] || 0).toFixed(0)}km　<span class="chip f2">0.5〜3m</span> ${(f[2] || 0).toFixed(0)}km`;
+  const t = S.normalTruck.road, d = S.truckDosha || {};
+  return `（${Math.round(t.km)}km）<span class="chip f3">3m 以上</span> ${(f[3] || 0).toFixed(0)}km　<span class="chip f2">0.5〜3m</span> ${(f[2] || 0).toFixed(0)}km　<span class="chip fd">土砂</span> ${((d[1] || 0) + (d[2] || 0)).toFixed(0)}km`;
 }
 async function checkTruckFlood() {
   if (S.truckFlood || !S.normalTruck) return;
-  const r = await floodOnLine(S.normalTruck.road.pts);
-  S.truckFlood = r.km;
+  const [r, rd] = await Promise.all([floodOnLine(S.normalTruck.road.pts), doshaOnLine(S.normalTruck.road.pts)]);
+  S.truckFlood = r.km; S.truckDosha = rd.km;
   if ($("truck-flood")) $("truck-flood").innerHTML = `<span class="ic ic-truck c-truck"></span><b>トラックの道</b>（同じ発着）<br>${truckFloodHtml()}`;
 }
 function riskSummary() {
@@ -239,7 +251,8 @@ async function computePlans() {
   const res = await buildPlans(t, S.geo, S.cut);
   if (S.trip !== t) return false;
   S.res = res; S.planSel = 0;
-  S.res.plans.forEach((p, i) => floodOnLine(p.road.pts).then((r) => { p.flood = r.km; if (S.step === 2 && S.res === res) renderPlan(); }));
+  S.res.plans.forEach((p) => Promise.all([floodOnLine(p.road.pts), doshaOnLine(p.road.pts)])
+    .then(([r, rd]) => { p.flood = r.km; p.dosha = rd.km; if (S.step === 2 && S.res === res) renderPlan(); }));
   return true;
 }
 const PLAN_TXT = {
@@ -253,10 +266,14 @@ function planTitle(p) {
   return `はじめから ${shortName(p.X)} → ${shortName(p.Y)} をトラックで`;
 }
 function floodLine(p) {
-  if (!p.flood) return `<div class="risk-line">トラックの道の浸水想定を調べています…</div>`;
-  const k = p.flood, k3 = k[3] || 0, k2 = k[2] || 0;
-  if (k3 + k2 < 0.1) return `<div class="risk-line"><span class="chip ok">道</span> トラックの道に 0.5m 以上の浸水想定はほぼありません</div>`;
-  return `<div class="risk-line"><span class="chip f${k3 > 0.1 ? 3 : 2}">道</span> トラックの道にも浸水想定 ${(k3 + k2).toFixed(1)}km（3m 以上 ${k3.toFixed(1)}km）</div>`;
+  const prio = `<div class="risk-line"><span class="chip ${p.road.prio >= 0.95 ? "ok" : "none"}">道</span> 緊急輸送道路・重要物流道路を ${Math.round(p.road.prio * 100)}% 通ります${p.road.kmNone >= 1 ? `（指定のない道 ${Math.round(p.road.kmNone)}km）` : ""}</div>`;
+  if (!p.flood) return `${prio}<div class="risk-line">トラックの道の浸水想定・土砂災害警戒区域を調べています…</div>`;
+  const k = p.flood, k3 = k[3] || 0, k2 = k[2] || 0, kd = (p.dosha[1] || 0) + (p.dosha[2] || 0);
+  const parts = [];
+  if (k3 + k2 >= 0.1) parts.push(`浸水想定 ${(k3 + k2).toFixed(1)}km（3m 以上 ${k3.toFixed(1)}km）`);
+  if (kd >= 0.1) parts.push(`土砂災害警戒区域 ${kd.toFixed(1)}km`);
+  if (!parts.length) return `${prio}<div class="risk-line"><span class="chip ok">災</span> 0.5m 以上の浸水想定も土砂災害警戒区域もほぼありません</div>`;
+  return `${prio}<div class="risk-line"><span class="chip f${k3 > 0.1 ? 3 : kd > k2 ? "d" : 2}">災</span> 道の上にも ${parts.join("・")}</div>`;
 }
 function renderPlan() {
   show("v-plan");
@@ -313,6 +330,7 @@ function renderMemo() {
       <ol>
         <li><b>切り替えの目安</b>：例）気象庁のキキクル（浸水害・洪水）で経路の近くが「警戒」になったら／JR貨物が運転の見合わせを発表したら <span class="fill">　</span></li>
         <li><b>代わりのトラックの手配先と台数</b>：${esc(shortName(p.X))} → ${esc(shortName(p.Y))}（${Math.round(p.road.km)}km）を 1 日 <span class="fill">　</span> 台。手配する会社 <span class="fill">　</span>${p.road.ferries.length ? `。フェリー（${p.road.ferries.map(([n]) => esc(n)).join("・")}）の予約` : ""}</li>
+        <li><b>トラックの道</b>：緊急輸送道路・重要物流道路を ${Math.round(p.road.prio * 100)}% 通る道${p.road.kmNone >= 1 ? `（指定のない道が ${Math.round(p.road.kmNone)}km。通れないときの回り道 <span class="fill">　</span>）` : ""}</li>
         <li><b>降ろす駅で荷役できるか</b>：${esc(sName(p.X))}${p.kind === "A" ? `・${esc(sName(p.Y))}` : ""} の荷役・コンテナの置き場</li>
         <li><b>着荷主に了解をとる遅れ</b>：${fmtDelay(p.delay)} まで（${fmtT(p.hand)} 受け取り）</li>
         <li><b>増える費用の分け方</b>：国の標準約款では、天災による遅れは通運事業者の責任にならない。前もって決めておく</li>
@@ -400,6 +418,10 @@ async function initMap() {
 
   map.addSource("flood-tiles", { type: "raster", tiles: [FLOOD_TILE], tileSize: 256, maxzoom: 17, attribution: "洪水浸水想定区域: ハザードマップポータルサイト" });
   map.addLayer({ id: "flood-tiles", type: "raster", source: "flood-tiles", paint: { "raster-opacity": 0.6 }, layout: { visibility: $("ly-flood").checked ? "visible" : "none" } });
+  DOSHA_TILES.forEach((url, i) => {
+    map.addSource(`dosha-${i}`, { type: "raster", tiles: [url], tileSize: 256, maxzoom: 15, attribution: i ? undefined : "土砂災害警戒区域: ハザードマップポータルサイト" });
+    map.addLayer({ id: `dosha-${i}`, type: "raster", source: `dosha-${i}`, paint: { "raster-opacity": 0.7 }, layout: { visibility: $("ly-dosha").checked ? "visible" : "none" } });
+  });
 
   // 全国の線路
   const net = [];
@@ -413,10 +435,11 @@ async function initMap() {
     paint: { "line-color": ["case", ["==", ["get", "truck"], 1], "#e8590c", "#0b7285"], "line-width": 4.5, "line-opacity": ["case", ["==", ["get", "dim"], 1], 0.35, 1] } });
   map.addLayer({ id: "route-flow", type: "line", source: "route", filter: ["!=", ["get", "dim"], 1], layout: { "line-cap": "butt" }, paint: { "line-color": "#fff", "line-width": 1.6, "line-dasharray": [0.5, 3] } });
   map.addLayer({ id: "route-flood", type: "line", source: "route-flood", layout: { "line-cap": "round" },
-    paint: { "line-color": ["match", ["get", "c"], 3, FCOL[3], 2, FCOL[2], FCOL[1]], "line-width": ["match", ["get", "c"], 3, 9, 2, 8, 6] } });
+    paint: { "line-color": ["match", ["get", "c"], 3, FCOL[3], 2, FCOL[2], 4, FCOL[4], FCOL[1]], "line-width": ["match", ["get", "c"], 3, 9, 2, 8, 4, 8, 6] } });
   map.addLayer({ id: "plan-rail", type: "line", source: "plan-rail", layout: { "line-cap": "round" }, paint: { "line-color": "#0b7285", "line-width": 4.5 } });
   map.addLayer({ id: "plan-truck-case", type: "line", source: "plan-truck", layout: { "line-cap": "round" }, paint: { "line-color": "#fff", "line-width": 7 } });
-  map.addLayer({ id: "plan-truck", type: "line", source: "plan-truck", layout: { "line-cap": "round" }, paint: { "line-color": "#e8590c", "line-width": 4, "line-dasharray": [2, 1.2] } });
+  map.addLayer({ id: "plan-truck", type: "line", source: "plan-truck", layout: { "line-cap": "round" },
+    paint: { "line-color": ["case", ["==", ["get", "none"], 1], NONE_COL, "#e8590c"], "line-width": 4, "line-dasharray": [2, 1.2] } });
 
   map.addSource("stations", { type: "geojson", data: fc(DATA.stations.map((s) => point([s.lon, s.lat], { n: shortName(s.c), k: s.k, c: s.c }))) });
   map.addLayer({ id: "stations", type: "circle", source: "stations",
@@ -430,7 +453,7 @@ async function initMap() {
 
   // 止まるかもしれない場所の順位（上位 5 つ）
   map.addLayer({ id: "ranks", type: "circle", source: "ranks",
-    paint: { "circle-radius": 11, "circle-color": ["match", ["get", "c"], 3, FCOL[3], FCOL[2]], "circle-stroke-color": "#fff", "circle-stroke-width": 2 } });
+    paint: { "circle-radius": 11, "circle-color": ["match", ["get", "c"], 3, FCOL[3], 4, FCOL[4], FCOL[2]], "circle-stroke-color": "#fff", "circle-stroke-width": 2 } });
   map.addLayer({ id: "ranks-label", type: "symbol", source: "ranks",
     layout: { "text-field": ["to-string", ["get", "r"]], "text-font": ["Noto Sans Bold"], "text-size": 13, "text-allow-overlap": true },
     paint: { "text-color": "#fff" } });
@@ -468,6 +491,7 @@ function layerToggles() {
   $("ly-net").onchange = (e) => vis("net", e.target.checked);
   $("ly-sta").onchange = (e) => { vis("stations", e.target.checked); vis("stations-label", e.target.checked); };
   $("ly-flood").onchange = (e) => { vis("flood-tiles", e.target.checked); legend(); };
+  $("ly-dosha").onchange = (e) => { DOSHA_TILES.forEach((_, i) => vis(`dosha-${i}`, e.target.checked)); legend(); };
   $("ly-risk").onchange = async (e) => {
     if (e.target.checked && !map.getSource("risk")) {
       const t = await latestRisk();
@@ -587,10 +611,14 @@ function drawResult(R, F, M, PR, PT, RK) {
   const planMode = S.step >= 2 && S.res;
   S.geo.legs.forEach((l) => R.push(line(l.shape.pts, { truck: l.tr === "0" ? 1 : 0, dim: planMode ? 1 : 0 })));
   if (S.step === 1) {
-    S.geo.legs.forEach((l) => { if (l.tr !== "0") for (const [x, y, c] of l.shape.fl) if (c >= 2) F.push(line(slice(l.shape.pts, l.shape.cum, x, y), { c })); });
+    S.geo.legs.forEach((l) => {
+      if (l.tr === "0") return;
+      for (const [x, y] of l.shape.ds || []) F.push(line(slice(l.shape.pts, l.shape.cum, x, y), { c: 4 }));
+      for (const [x, y, c] of l.shape.fl) if (c >= 2) F.push(line(slice(l.shape.pts, l.shape.cum, x, y), { c }));
+    });
     S.top.forEach((i, r) => {
       const g = S.groups[i], l = S.geo.legs[g.cut.leg];
-      RK.push(point(pointAt(l.shape.pts, l.shape.cum, g.cut.km), { r: r + 1, i, c: g.km3 >= 0.5 ? 3 : 2 }));
+      RK.push(point(pointAt(l.shape.pts, l.shape.cum, g.cut.km), { r: r + 1, i, c: grpClass(g) }));
     });
   }
   if (S.cut) {
@@ -599,7 +627,8 @@ function drawResult(R, F, M, PR, PT, RK) {
   }
   if (planMode) {
     const p = S.res.plans[S.planSel];
-    PT.push(line(p.road.pts));
+    // 緊急輸送道路・重要物流道路（とフェリー）は橙、指定のない道は灰色
+    for (const [a, b, t] of p.road.runs) if (b > a) PT.push(line(p.road.pts.slice(a, b + 1), { none: t === 0 ? 1 : 0 }));
     if (p.kind !== "C") {
       // 手前の駅まで列車
       const X = DATA.byCode[S.res.X];
@@ -622,20 +651,23 @@ function drawResult(R, F, M, PR, PT, RK) {
 }
 
 // 洪水浸水想定区域の面の色（ハザードマップポータルの凡例）
+const DOSHA_SW = [["E6C832", "土石流"], ["FAE600", "急傾斜地"], ["FF9900", "地すべり"], ["FA2800", "特別警戒区域"]];
 const FLOOD_SW = [["F7F5A9", "0.5m 未満"], ["FFD8C0", "〜3m"], ["FFB7B7", "〜5m"], ["FF9191", "〜10m"], ["F285C9", "〜20m"], ["DC7ADC", "20m 以上"]];
 function legend() {
   const el = $("legend");
   const rows = [];
   if (S.geo && S.step >= 2 && S.res) {
     rows.push(`<div><span class="ln" style="background:#0b7285"></span>列車</div>`);
-    rows.push(`<div><span class="ln dash"></span>代わりのトラック</div>`);
+    rows.push(`<div><span class="ln dash"></span>代わりのトラック（緊急輸送道路・重要物流道路）</div>`);
+    rows.push(`<div><span class="ln dash none"></span>代わりのトラック（指定のない道）</div>`);
     rows.push(`<div><span class="ln" style="background:#0b7285;opacity:.35"></span>普段の経路</div>`);
   } else if (S.geo) {
     rows.push(`<div><span class="ln" style="background:#0b7285"></span>コンテナ列車の経路</div>`);
     if (S.trip.L.some((l) => l[1] === "0")) rows.push(`<div><span class="ln" style="background:#e8590c"></span>駅とのトラック便</div>`);
   }
-  if (S.geo && S.step === 1) rows.push(`<div>浸水想定（線路の上）<br><span class="ln" style="background:${FCOL[3]}"></span>3m 以上 <span class="ln" style="background:${FCOL[2]}"></span>0.5〜3m</div>`);
+  if (S.geo && S.step === 1) rows.push(`<div>線路の上<br><span class="ln" style="background:${FCOL[3]}"></span>浸水 3m 以上 <span class="ln" style="background:${FCOL[2]}"></span>0.5〜3m <span class="ln" style="background:${FCOL[4]}"></span>土砂</div>`);
   if ($("ly-flood").checked) rows.push(`<p class="sub">面の色: 洪水浸水想定区域（想定最大規模）の深さ</p><div class="sw">${FLOOD_SW.map(([c, t]) => `<span><i style="background:#${c}"></i>${t}</span>`).join("")}</div>`);
+  if ($("ly-dosha").checked) rows.push(`<p class="sub">面の色: 土砂災害警戒区域</p><div class="sw">${DOSHA_SW.map(([c, t]) => `<span><i style="background:#${c}"></i>${t}</span>`).join("")}</div>`);
   if ($("ly-risk").checked) rows.push(`<p class="sub">面の色: キキクル（黄 注意・赤 警戒・紫 危険・黒 災害切迫）</p>`);
   el.innerHTML = rows.join("");
 }

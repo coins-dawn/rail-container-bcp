@@ -4,7 +4,9 @@
 # - 幹線＝motorway・trunk・primary・secondary（と各 link）
 # - フェリー航路（route=ferry）と、10km 以上の航路の両端のまわりの車道すべて（港の中の道で幹線とつなぐ）
 # - プロファイルは car.lua のフェリーの速さだけを変えたもの（scripts/car-ferry.lua）
+# - 道の重み: 緊急輸送道路・重要物流道路でない道ほど重くする（scripts/match_priority_roads.py・car-ferry.lua）
 # グラフは /dev/shm/osrm-japan に置く（共有フォルダでは mmap で落ちる・ルートのディスクが狭いため）。
+# 道の重みや OSM を変えて作り直すときは、先に /dev/shm/osrm-japan の japan.osrm* を消す。
 set -euo pipefail
 cd "$(dirname "$0")/.."
 OSM=../data-exploration/data/osm
@@ -28,8 +30,10 @@ for r in $REG; do
 done
 osmium merge -O -o "$G/japan.osm.pbf" "$W"/{hokkaido,tohoku,kanto,chubu,kansai,chugoku,shikoku,kyushu}.pbf "$W/ferry.pbf" "$W"/port-*.pbf
 echo "merged $(du -h "$G/japan.osm.pbf" | cut -f1)"
+# 災害時に優先して開ける道（緊急輸送道路・重要物流道路）を way に突き合わせる → work/roads/priority_ways.tsv
+python3 scripts/match_priority_roads.py
 IMG=osrm/osrm-backend:latest
-P="-v $PWD/scripts/car-ferry.lua:/opt/car-ferry.lua:ro"
+P="-v $PWD/scripts/car-ferry.lua:/opt/car-ferry.lua:ro -v $PWD/work/roads/priority_ways.tsv:/opt/priority_ways.tsv:ro"
 [ -f "$G/japan.osrm.ebg" ] || docker run --rm -v "$G":/data $P $IMG osrm-extract -p /opt/car-ferry.lua /data/japan.osm.pbf
 [ -f "$G/japan.osrm.partition" ] || docker run --rm -v "$G":/data $IMG osrm-partition /data/japan.osrm
 [ -f "$G/japan.osrm.cell_metrics" ] || docker run --rm -v "$G":/data $IMG osrm-customize /data/japan.osrm

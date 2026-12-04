@@ -66,11 +66,12 @@ select { display: block; width: 100%; margin-top: 4px; padding: 8px; font-size: 
 .sec.sel { border-color: var(--f3); box-shadow: 0 0 0 2px #fde2e2; }
 .sec .ttl { font-weight: 700; font-size: 14px; }
 .rank { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; color: #fff; font-size: 12px; font-weight: 700; margin-right: 6px; vertical-align: 1px; border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.12); }
-.rank.f3 { background: #d62828; } .rank.f2 { background: #f4a261; }
+.rank.f3 { background: #d62828; } .rank.f2 { background: #f4a261; } .rank.fd { background: #8a5a2b; }
 .sec .bar { display: inline-block; height: 8px; border-radius: 4px; vertical-align: 1px; margin-right: 6px; }
 .chip { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; font-weight: 700; padding: 1px 8px; border-radius: 99px; }
 .chip.f1 { background: #fbf3da; color: #8a6d00; } .chip.f2 { background: #fdebdc; color: #a4500b; } .chip.f3 { background: #fde2e2; color: #a61e1e; }
 .chip.ok { background: #e6f4ea; color: var(--ok); }
+.chip.fd { background: #f1e6da; color: #6b4220; } .chip.none { background: #eceff1; color: #495057; }
 
 .plan { display: block; width: 100%; text-align: left; background: #fff; border: 1.5px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; font-size: 13px; line-height: 1.6; }
 .plan.sel { border-color: var(--truck); box-shadow: 0 0 0 2px var(--truck-soft); }
@@ -111,6 +112,7 @@ button:disabled .sg { opacity: .45; }
 .legend:empty { display: none; }
 .legend .ln { display: inline-block; width: 22px; height: 5px; border-radius: 3px; margin-right: 6px; vertical-align: 2px; }
 .legend .ln.dash { background: repeating-linear-gradient(90deg, var(--truck) 0 6px, transparent 6px 9px) !important; }
+.legend .ln.dash.none { background: repeating-linear-gradient(90deg, #6c757d 0 6px, transparent 6px 9px) !important; }
 .legend .dot { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; border: 2px solid #fff; box-shadow: 0 0 0 1px #868e96; }
 .legend .sub { margin: 0; font-size: 11px; }
 .legend .sw { display: flex; flex-wrap: wrap; gap: 1px 8px; font-size: 11px; }

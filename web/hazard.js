@@ -8,6 +8,13 @@ const FLOOD_COLORS = [
   [[248, 225, 166], 2], [[255, 216, 192], 2],
   [[255, 183, 183], 3], [[255, 145, 145], 3], [[242, 133, 201], 3], [[220, 122, 220], 3],
 ];
+// 土砂災害警戒区域（土石流・急傾斜地の崩壊・地すべり）。黄・橙が警戒区域、赤が特別警戒区域
+const DOSHA_TILES = ["05_dosekiryukeikaikuiki", "05_kyukeishakeikaikuiki", "05_jisuberikeikaikuiki"]
+  .map((id) => `https://disaportaldata.gsi.go.jp/raster/${id}/{z}/{x}/{y}.png`);
+const DOSHA_COLORS = [
+  [[230, 200, 50], 1], [[250, 230, 0], 1], [[255, 153, 0], 1],
+  [[165, 0, 33], 2], [[250, 40, 0], 2],
+];
 // 気象庁 キキクル の色（注意・警戒・危険・災害切迫）
 const RISK_COLORS = [[[242, 231, 0], 2], [[255, 40, 0], 3], [[170, 0, 170], 4], [[12, 0, 12], 5]];
 
@@ -47,7 +54,7 @@ function classify(rgb, table, tol) {
 }
 
 // pts=[lon,lat] の線の上を step km ごとに読み、段階ごとの長さ（km）を返す
-async function sampleLine(pts, { url, z, table, tol, step, other }) {
+async function sampleLine(pts, { url, z, table, tol, step, other, alpha = 1 }) {
   const samples = [];
   for (let i = 1; i < pts.length; i++) {
     const d = hav(pts[i - 1], pts[i]), n = Math.max(1, Math.ceil(d / step));
@@ -74,11 +81,11 @@ async function sampleLine(pts, { url, z, table, tol, step, other }) {
       for (const [fx, fy, len, lon, lat] of j.list) {
         const px = Math.min(t.w - 1, Math.floor(fx * t.w)), py = Math.min(t.w - 1, Math.floor(fy * t.w));
         const o = (py * t.w + px) * 4;
-        if (t.d[o + 3] === 0) continue;
+        if (t.d[o + 3] < alpha) continue;
         const v = classify([t.d[o], t.d[o + 1], t.d[o + 2]], table, tol) ?? other;
         if (v == null) continue;
         out[v] = (out[v] || 0) + len;
-        hits.push([lon, lat, v]);
+        hits.push([lon, lat, v, len]);
       }
     }
   }
@@ -88,6 +95,18 @@ async function sampleLine(pts, { url, z, table, tol, step, other }) {
 
 function floodOnLine(pts) {
   return sampleLine(pts, { url: FLOOD_TILE, z: 12, table: FLOOD_COLORS, tol: 12, step: 0.1, other: null });
+}
+// 土砂災害警戒区域: 3 つの種類を読み、同じ地点はいちばん上の段階だけを数える（{1: 警戒区域 km, 2: 特別警戒区域 km}）
+async function doshaOnLine(pts) {
+  const rs = await Promise.all(DOSHA_TILES.map((url) => sampleLine(pts, { url, z: 12, table: DOSHA_COLORS, tol: 60, step: 0.1, other: 1, alpha: 128 })));
+  const at = new Map();
+  for (const r of rs) for (const [lon, lat, v, len] of r.hits) {
+    const k = `${lon},${lat}`, o = at.get(k);
+    if (!o || o[0] < v) at.set(k, [v, len]);
+  }
+  const km = {};
+  for (const [v, len] of at.values()) km[v] = (km[v] || 0) + len;
+  return { km };
 }
 
 // 気象庁 キキクル（浸水害・洪水）の最新の時刻

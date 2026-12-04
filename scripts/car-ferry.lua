@@ -1,4 +1,4 @@
--- OSRM 5.26 の car.lua を写したもの。フェリーの速さだけ変えている（scripts/build_roads.sh で使う）
+-- OSRM 5.26 の car.lua を写したもの。フェリーの速さと、災害時に優先して開ける道の重みを変えている（scripts/build_roads.sh で使う）
 -- 元: https://github.com/Project-OSRM/osrm-backend profiles/car.lua — Copyright (c) Project OSRM contributors, BSD 2-Clause License
 -- Car profile
 
@@ -12,6 +12,22 @@ find_access_tag = require("lib/access").find_access_tag
 limit = require("lib/maxspeed").limit
 Utils = require("lib/utils")
 Measure = require("lib/measure")
+
+-- 災害時に優先して開ける道（scripts/match_priority_roads.py が作る「way の ID <TAB> 段」）
+-- 段 1: 重要物流道路・代替・補完路・第 1 次緊急輸送道路 / 段 2: 第 2 次 / 段 3: 第 3 次・その他
+-- 指定のない道ほど「重み」（経路の選び方）を重くする。所要時間（duration）は変えない
+PRIORITY = {}
+PRIORITY_FACTOR = { [0] = 2.0, [1] = 1.0, [2] = 1.2, [3] = 1.5 }
+do
+  local f = io.open('/opt/priority_ways.tsv', 'r')
+  if f then
+    for line in f:lines() do
+      local id, t = line:match('^(%d+)\t(%d)')
+      if id then PRIORITY[tonumber(id)] = tonumber(t) end
+    end
+    f:close()
+  end
+end
 
 function setup()
   return {
@@ -461,6 +477,16 @@ function process_way(profile, way, result, relations)
   }
 
   WayHandlers.run(profile, way, result, data, handlers, relations)
+
+  -- 優先して開ける道でない道は、重みだけを重くする（フェリーはそのまま）
+  if result.forward_mode ~= mode.ferry and result.backward_mode ~= mode.ferry then
+    local k = PRIORITY_FACTOR[PRIORITY[way:id()] or 0]
+    if k > 1 then
+      if result.forward_rate and result.forward_rate > 0 then result.forward_rate = result.forward_rate / k end
+      if result.backward_rate and result.backward_rate > 0 then result.backward_rate = result.backward_rate / k end
+      if result.weight and result.weight > 0 then result.weight = result.weight * k end
+    end
+  end
 
   if profile.cardinal_directions then
       Relations.process_way_refs(way, relations, result)
