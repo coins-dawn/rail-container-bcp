@@ -655,19 +655,23 @@ const DOSHA_SW = [["E6C832", "土石流"], ["FAE600", "急傾斜地"], ["FF9900"
 const FLOOD_SW = [["F7F5A9", "0.5m 未満"], ["FFD8C0", "〜3m"], ["FFB7B7", "〜5m"], ["FF9191", "〜10m"], ["F285C9", "〜20m"], ["DC7ADC", "20m 以上"]];
 function legend() {
   const el = $("legend");
-  const rows = [];
+  const rows = [], narrow = window.innerWidth <= 900;
   if (S.geo && S.step >= 2 && S.res) {
-    rows.push(`<div><span class="ln" style="background:#0b7285"></span>列車</div>`);
-    rows.push(`<div><span class="ln dash"></span>代わりのトラック（緊急輸送道路・重要物流道路）</div>`);
-    rows.push(`<div><span class="ln dash none"></span>代わりのトラック（指定のない道）</div>`);
-    rows.push(`<div><span class="ln" style="background:#0b7285;opacity:.35"></span>普段の経路</div>`);
+    rows.push(`<div><span class="ln" style="background:#0b7285"></span>列車　<span class="ln" style="background:#0b7285;opacity:.35"></span>普段の経路</div>`);
+    rows.push(`<div>代わりのトラック<br><span class="it"><span class="ln dash"></span>緊急輸送道路・重要物流道路</span>　<span class="it"><span class="ln dash none"></span>指定なし</span></div>`);
   } else if (S.geo) {
     rows.push(`<div><span class="ln" style="background:#0b7285"></span>コンテナ列車の経路</div>`);
     if (S.trip.L.some((l) => l[1] === "0")) rows.push(`<div><span class="ln" style="background:#e8590c"></span>駅とのトラック便</div>`);
   }
   if (S.geo && S.step === 1) rows.push(`<div>線路の上<br><span class="ln" style="background:${FCOL[3]}"></span>浸水 3m 以上 <span class="ln" style="background:${FCOL[2]}"></span>0.5〜3m <span class="ln" style="background:${FCOL[4]}"></span>土砂</div>`);
-  if ($("ly-flood").checked) rows.push(`<p class="sub">面の色: 洪水浸水想定区域（想定最大規模）の深さ</p><div class="sw">${FLOOD_SW.map(([c, t]) => `<span><i style="background:#${c}"></i>${t}</span>`).join("")}</div>`);
-  if ($("ly-dosha").checked) rows.push(`<p class="sub">面の色: 土砂災害警戒区域</p><div class="sw">${DOSHA_SW.map(([c, t]) => `<span><i style="background:#${c}"></i>${t}</span>`).join("")}</div>`);
+  // 面の色。スマホでは 1 行ずつ（凡例が地図を隠さないように）
+  const sw = (list) => list.map(([c]) => `<i style="background:#${c}"></i>`).join("");
+  if ($("ly-flood").checked) rows.push(narrow
+    ? `<div class="sw1">浸水想定 ${sw(FLOOD_SW)} 0.5m 未満→20m 以上</div>`
+    : `<p class="sub">面の色: 洪水浸水想定区域（想定最大規模）の深さ</p><div class="sw">${FLOOD_SW.map(([c, t]) => `<span><i style="background:#${c}"></i>${t}</span>`).join("")}</div>`);
+  if ($("ly-dosha").checked) rows.push(narrow
+    ? `<div class="sw1">土砂 ${sw(DOSHA_SW.slice(0, 3))} 警戒区域 ${sw(DOSHA_SW.slice(3))} 特別警戒</div>`
+    : `<p class="sub">面の色: 土砂災害警戒区域</p><div class="sw">${DOSHA_SW.map(([c, t]) => `<span><i style="background:#${c}"></i>${t}</span>`).join("")}</div>`);
   if ($("ly-risk").checked) rows.push(`<p class="sub">面の色: キキクル（黄 注意・赤 警戒・紫 危険・黒 災害切迫）</p>`);
   el.innerHTML = rows.join("");
 }

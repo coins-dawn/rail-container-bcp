@@ -117,6 +117,9 @@ button:disabled .sg { opacity: .45; }
 .legend .sub { margin: 0; font-size: 11px; }
 .legend .sw { display: flex; flex-wrap: wrap; gap: 1px 8px; font-size: 11px; }
 .legend .sw i { display: inline-block; width: 10px; height: 10px; margin-right: 3px; vertical-align: -1px; opacity: .75; border: 1px solid rgba(0,0,0,.12); }
+.legend .sw1 { font-size: 11px; white-space: nowrap; }
+.legend .it { white-space: nowrap; }
+.legend .sw1 i { display: inline-block; width: 8px; height: 10px; vertical-align: -1px; opacity: .75; }
 
 .ic { display: inline-block; width: 18px; height: 18px; background: currentColor; -webkit-mask: var(--m) center / contain no-repeat; mask: var(--m) center / contain no-repeat; vertical-align: -3px; flex: none; }
 .ic-train-car-container { --m: url(icons/train-car-container.svg); }
