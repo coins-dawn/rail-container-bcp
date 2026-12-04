@@ -47,8 +47,8 @@ function showPins() {
   if (!map) return;
   const ll = [$("from").value, $("to").value].filter(Boolean).map((c) => [DATA.byCode[c].lon, DATA.byCode[c].lat]);
   if (!ll.length) return;
-  const el = map.getContainer();
-  const seen = (p) => { const q = map.project(p); return q.x > 30 && q.x < el.clientWidth - 30 && q.y > 70 && q.y < el.clientHeight - 30; };
+  const el = map.getContainer(), left = window.innerWidth > 900 ? $("mid").getBoundingClientRect().right : 0;
+  const seen = (p) => { const q = map.project(p); return q.x > left + 30 && q.x < el.clientWidth - 30 && q.y > 70 && q.y < el.clientHeight - 30; };
   if (ll.every(seen)) return;
   const b = ll.reduce((bb, p) => bb.extend(p), new maplibregl.LngLatBounds(ll[0], ll[0]));
   const pad = fitPad(80, 60); pad.bottom += window.innerWidth > 900 ? 70 : 110;  // 下は凡例のぶん空ける
@@ -461,10 +461,11 @@ function stationsAt(pt) {
   for (const [, c] of near) if (!out.includes(c)) out.push(c);
   return out;
 }
-// ポップアップは、地図の端で切れないように内側へ向けて開く
+// 地図の左にペインが重なるので、ポップアップは見えている所に向けて開く
 function popupAnchor(ll) {
   const q = map.project(ll), W = map.getContainer().clientWidth, H = map.getContainer().clientHeight;
-  const v = q.y < H / 2 ? "top" : "bottom", hz = q.x < 140 ? "left" : q.x > W - 140 ? "right" : "";
+  const left = window.innerWidth > 900 ? $("mid").getBoundingClientRect().right : 0;
+  const v = q.y < H / 2 ? "top" : "bottom", hz = q.x < left + 140 ? "left" : q.x > W - 140 ? "right" : "";
   return hz ? `${v}-${hz}` : v;
 }
 let popup = null;
@@ -518,10 +519,11 @@ function fitPlan() {
   const leg = S.geo.legs[S.cut.leg];
   fitPoints(p.road.pts.concat([pointAt(leg.shape.pts, leg.shape.cum, S.cut.km)]));
 }
+// 広い画面では左に 2 つのペインが並ぶので、地図の見える所はその右側だけ
 function fitPad(wideV, narrowV) {
-  // PC はペイン（コンテナ）が地図の下に並ぶので、地図はどこも隠れない
   if (window.innerWidth <= 900) return { top: narrowV, bottom: narrowV, left: narrowV, right: narrowV };
-  return { top: wideV + 30, bottom: wideV + 40, left: wideV, right: wideV };  // 上はピンの高さ、下は凡例のぶん
+  const edge = document.getElementById("mid").getBoundingClientRect().right;
+  return { top: wideV, bottom: wideV, left: edge + wideV, right: wideV };
 }
 function fitPoints(pts) {
   const b = pts.reduce((bb, p) => bb.extend(p), new maplibregl.LngLatBounds(pts[0], pts[0]));
