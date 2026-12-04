@@ -641,20 +641,27 @@ function legend() {
 }
 
 // ------------------------------------------------------------------ はじまり
-async function useSample(i) {
-  const s = SAMPLES[i];
+// はじめに入れておく発・着の駅と列車（東京タ → 福岡タ の 22:06 発。いちばん長い幹線で、途中に深い浸水想定が多い）
+const DEFAULT = SAMPLES[0];
+async function pick(s) {
   $("from").value = s.from; await optionsTo();
   $("to").value = s.to; await optionsTrip();
   const list = (await routesFrom(s.from))[s.to] || [];
   let k = 0;
   if (s.out) { const j = list.findIndex((r) => fmtHM(r.o) === s.out); if (j >= 0) k = j; }
   $("trip").value = String(k);
-  await run(list[k], s.cutAt);
+  return list[k];
+}
+async function useSample(i) {
+  const s = SAMPLES[i];
+  await run(await pick(s), s.cutAt);
 }
 
 async function main() {
   await loadBase();
   optionsFrom();
+  const q = new URLSearchParams(location.search).get("sample");
+  if (q === null) await pick(DEFAULT);
   $("from").onchange = async () => { await optionsTo(); clearResult(); showPins(); };
   $("to").onchange = async () => { await optionsTrip(); clearResult(); showPins(); };
   $("go").onclick = async () => {
@@ -663,8 +670,7 @@ async function main() {
     if (trip) run(trip, null);
   };
   await initMap();
-  const q = new URLSearchParams(location.search).get("sample");
   if (q !== null) useSample(+q);  // 確かめる用（?sample=0 など。画面には出さない）
-  else legend();
+  else { drawMap(); legend(); showPins(); }
 }
 main();
