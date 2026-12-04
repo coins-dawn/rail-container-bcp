@@ -1,4 +1,5 @@
 -- OSRM 5.26 の car.lua を写したもの。フェリーの速さだけ変えている（scripts/build_roads.sh で使う）
+-- 元: https://github.com/Project-OSRM/osrm-backend profiles/car.lua — Copyright (c) Project OSRM contributors, BSD 2-Clause License
 -- Car profile
 
 api_version = 4

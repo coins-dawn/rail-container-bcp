@@ -38,6 +38,6 @@ python3 scripts/build_truck.py           # → web/data/truck/
 - JR貨物 コンテナ時刻表（2026年3月改正版）: 公共交通オープンデータセンター。提供: 日本貨物鉄道株式会社。**公共交通オープンデータチャレンジ限定ライセンス**。取得日 2026-12-03
 - 洪水浸水想定区域（想定最大規模）: ハザードマップポータルサイト（国土地理院）
 - キキクル（危険度分布）: 気象庁
-- 道路: © OpenStreetMap contributors（ODbL）。経路の計算に OSRM
+- 道路・フェリー航路: © OpenStreetMap contributors（ODbL）。経路の計算に OSRM。`scripts/car-ferry.lua` は OSRM の car.lua（BSD 2-Clause License、© Project OSRM contributors）を変えたもの
 - 地図: OpenFreeMap、© OpenMapTiles、© OpenStreetMap contributors
 - アイコン: Material Design Icons（Apache License 2.0）
