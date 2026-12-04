@@ -193,3 +193,54 @@ button:disabled .sg { opacity: .45; }
 @media (min-width: 901px) and (max-width: 1279px) { .layers:not(.open) .layers-body { display: none; } }
 @media (min-width: 1280px) { .layers-ttl { pointer-events: none; } }
 .cmp { margin: 6px 0; padding: 6px 8px; background: #f8fafb; border-radius: 8px; }
+
+/* ------------------------------------------------------------------ PC: 2 つのペインをコンテナ車に載ったコンテナに見立てる（試し）
+   側面は縦のひだ（波板）、四隅に隅金具、上下と両端に枠。文字の読む所は明るい板のまま。下にコンテナ車の荷台と車輪 */
+@media (min-width: 901px) {
+  .app { --deck: 32px; }
+  .pane, .mid {
+    bottom: var(--deck); border-radius: 3px; border: 0;
+    box-shadow: 0 6px 16px rgba(0,0,0,.28), inset 0 0 0 1px rgba(0,0,0,.25);
+    background:
+      /* 隅金具（穴の空いた鋳物） */
+      radial-gradient(ellipse 5px 3px at 50% 50%, #0d0f11 90%, transparent 100%) left 4px top 3px / 22px 14px no-repeat,
+      linear-gradient(#454b51, #2f3439) left 4px top 3px / 22px 14px no-repeat,
+      radial-gradient(ellipse 5px 3px at 50% 50%, #0d0f11 90%, transparent 100%) right 4px top 3px / 22px 14px no-repeat,
+      linear-gradient(#454b51, #2f3439) right 4px top 3px / 22px 14px no-repeat,
+      radial-gradient(ellipse 5px 3px at 50% 50%, #0d0f11 90%, transparent 100%) left 4px bottom 3px / 22px 14px no-repeat,
+      linear-gradient(#454b51, #2f3439) left 4px bottom 3px / 22px 14px no-repeat,
+      radial-gradient(ellipse 5px 3px at 50% 50%, #0d0f11 90%, transparent 100%) right 4px bottom 3px / 22px 14px no-repeat,
+      linear-gradient(#454b51, #2f3439) right 4px bottom 3px / 22px 14px no-repeat,
+      /* 上下の枠・両端の柱 */
+      linear-gradient(var(--cf), var(--cf)) top / 100% 20px no-repeat,
+      linear-gradient(var(--cf), var(--cf)) bottom / 100% 20px no-repeat,
+      linear-gradient(90deg, var(--cf) 0 var(--post), transparent var(--post) calc(100% - var(--post)), var(--cf) calc(100% - var(--post))),
+      /* 波板 */
+      repeating-linear-gradient(90deg, var(--c1) 0 8px, var(--c2) 8px 10px, var(--c3) 10px 18px, var(--c2) 18px 20px);
+  }
+  /* 条件のペイン: 青緑のコンテナ */
+  .pane { --c1: #1d8a99; --c2: #177584; --c3: #116672; --cf: #0d4f59; --post: 10px; padding: 24px 16px; }
+  .pane .card { border-radius: 4px; border: 0; box-shadow: 0 2px 0 rgba(0,0,0,.25), inset 0 0 0 1px rgba(0,0,0,.08); }
+  /* 側面の表記（架空の番号。ISO 6346 の検査数字は合わせてある） */
+  .pane::after {
+    content: "BCPU 260001 5\A 12FT \00B7  5T"; white-space: pre; position: absolute; left: 24px; bottom: 40px;
+    font-family: "Allerta Stencil", "Arial Black", sans-serif; font-size: 25px; line-height: 1.3; letter-spacing: .05em;
+    color: rgba(255,255,255,.82); text-shadow: 0 1px 0 rgba(0,0,0,.2); pointer-events: none;
+  }
+  /* 結果のペイン: れんが色のコンテナ。中は明るい板 */
+  .mid { --c1: #b5523e; --c2: #9f4533; --c3: #8b3a2a; --cf: #6d2b1f; --post: 6px; padding: 22px 20px; }
+  .mid .stepper { border-radius: 4px 4px 0 0; border-bottom-color: #e3e8ea; }
+  .mid .res-body { background: #f7fbfc; border-radius: 0 0 4px 4px; }
+  /* コンテナ車の荷台と車輪 */
+  .app::before, .app::after { content: ""; position: absolute; z-index: 2; pointer-events: none;
+    left: calc(var(--gap) - 8px); width: calc(var(--w1) + var(--w2) + var(--gap) + 16px); }
+  .app::before { bottom: 19px; height: 13px; border-radius: 2px;
+    background: linear-gradient(#6b7279 0 3px, #353a3f 3px 100%); box-shadow: 0 3px 8px rgba(0,0,0,.25); }
+  .app::after { bottom: 5px; height: 15px;
+    --w: radial-gradient(circle at 50% 50%, #1f2326 0 4px, #8a9096 4px 5px, #1f2326 5px 7px, transparent 7.5px);
+    background:
+      var(--w) left 36px bottom 0 / 15px 15px no-repeat, var(--w) left 58px bottom 0 / 15px 15px no-repeat,
+      var(--w) right 58px bottom 0 / 15px 15px no-repeat, var(--w) right 36px bottom 0 / 15px 15px no-repeat,
+      linear-gradient(#2a2e32, #2a2e32) left 40px bottom 6px / 30px 4px no-repeat,
+      linear-gradient(#2a2e32, #2a2e32) right 40px bottom 6px / 30px 4px no-repeat; }
+}
