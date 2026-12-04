@@ -16,7 +16,7 @@ python3 -m http.server 8003
 
 ```bash
 python3 scripts/build_rail.py --hazard   # → web/data/（stations・segments・flood・routes）
-./scripts/build_roads.sh                 # OSRM を docker で localhost:5005 に立てる
+bash scripts/build_roads.sh              # OSRM を docker で localhost:5005 に立てる
 python3 scripts/build_truck.py           # → web/data/truck/
 ```
 

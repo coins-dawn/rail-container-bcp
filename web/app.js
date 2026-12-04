@@ -1,11 +1,13 @@
 // 画面: 条件の入力・4 つの段階（普段 → 止まるかもしれない場所 → 止まったときの計画 → 事前協議のメモ）・地図
 "use strict";
 
-const S = { trip: null, geo: null, step: 0, sections: [], cut: null, res: null, planSel: 0, risk: null, floodRoad: {} };
+const S = { trip: null, geo: null, step: 0, sections: [], groups: [], top: [], cut: null, res: null, planSel: 0, risk: null, floodRoad: {} };
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const CLS = { 1: "0.5m 未満", 2: "0.5〜3m", 3: "3m 以上" };
 const FCOL = { 1: "#e9c46a", 2: "#f4a261", 3: "#d62828" };
+// 地図の文字。OpenFreeMap の文字のデータにある書体を指定する（既定の Open Sans は無く、英数字が出ない）
+const FONT = ["Noto Sans Regular"];
 const STEPS = ["普段の運び方", "止まるかもしれない場所", "止まったときの計画", "事前協議のメモ"];
 
 // サンプル: 発・着・列車（出線の時刻）・止める地点（任意）
@@ -65,6 +67,7 @@ async function run(trip, cutAt) {
   S.trip = trip; S.geo = tripGeometry(trip); S.cut = null; S.res = null; S.planSel = 0; S.risk = null; S.floodRoad = {}; S.truckFlood = null; S.normalTruck = null;
   S.sections = floodSections(S.geo, 2);
   S.groups = groupSections(S.sections);
+  S.top = topGroups(S.groups, 5);
   if (cutAt) {
     const c = nearestOnRoute(cutAt);
     if (c) S.cut = c;
@@ -98,8 +101,8 @@ async function renderNormal() {
   show("v-normal");
   const t = S.trip, o = t.L[0][0], d = t.L[t.L.length - 1][2];
   const road = await roadRoute(o, d);
-  const dr = truckDrive(t.o, road.min);
-  S.normalTruck = { road, dr };
+  const dr = road ? truckDrive(t.o, road) : null;
+  S.normalTruck = road ? { road, dr } : null;
   $("v-normal").innerHTML = `
     <h2><span class="ic ic-train-car-container c-rail"></span>普段の運び方</h2>
     <p class="sub">${esc(sName(o))} → ${esc(sName(d))}。線路 ${Math.round(S.geo.len)}km。</p>
@@ -108,11 +111,11 @@ async function renderNormal() {
       <div>出してから ${fmtDur(t.h - t.o)}（運転士 1 人で、トラックの数十台ぶん）</div>
       ${legRows(t)}
     </div>
-    <div class="box truck"><div class="mt">同じ時刻にトラック 1 台・運転手 1 人で出したら（目安）</div>
+    ${road ? `<div class="box truck"><div class="mt">同じ時刻にトラック 1 台・運転手 1 人で出したら（目安）</div>
       <div class="big">${fmtT(dr.arr)} に着く</div>
-      <div>道路 ${Math.round(road.km)}km・運転 ${fmtDur(dr.drive)}${dr.rests ? `・途中で 11 時間の休息 ${dr.rests} 回` : ""}</div>
-      <div class="d note">${road.est ? "道路の経路が見つからないため、直線距離からの目安です（海を渡る区間はフェリーが要ります）。" : ""}トラック運転者の規則（4 時間ごとに 30 分休む・1 日の運転 9 時間まで）を当てた目安です。2 人で乗る・途中で運転手を替える運び方はもっと速く着きます。</div>
-    </div>
+      <div>道路 ${Math.round(road.km)}km${ferryTxt(road)}・運転 ${fmtDur(dr.drive)}${dr.rests ? `・途中で 11 時間の休息 ${dr.rests} 回` : ""}</div>
+      <div class="d note">トラック運転者の規則（4 時間ごとに 30 分休む・1 日の運転 9 時間まで）を当てた目安です。${road.ferries.length ? `フェリーに乗っている時間は休みとして数え、乗船の手続きに 1 回 ${ASSUME.ferryWait} 分をみています（出航の時刻は考えていません）。` : ""}2 人で乗る・途中で運転手を替える運び方はもっと速く着きます。</div>
+    </div>` : ""}
     <p class="note">鉄道の時刻は JR貨物 コンテナ時刻表（2026年3月改正）による平日の目安です。曜日・休日の運休は入っていません。</p>
     <button class="next" id="to-risk">止まるかもしれない場所を見る</button>`;
   $("to-risk").onclick = () => go(1);
@@ -137,28 +140,38 @@ function groupSections(secs) {
   }
   return out;
 }
+function topGroups(groups, n) {
+  // 深い浸水（3m 以上）の想定が長い順。同じなら 0.5m 以上の長さの順
+  return groups.map((g, i) => i).sort((x, y) => (groups[y].km3 - groups[x].km3) || (groups[y].km - groups[x].km)).slice(0, n);
+}
 function renderRisk() {
   show("v-risk");
-  const groups = S.groups;
+  const groups = S.groups, top = S.top;
   const riskHtml = riskSummary();
+  const rest = groups.length - top.length;
   $("v-risk").innerHTML = `
     <h2><span class="ic ic-map-marker-alert-outline c-f3"></span>止まるかもしれない場所</h2>
     <p class="sub">いちばん大きな雨（想定最大規模）で川があふれたとき、浸水が想定される区間です。備えを考える場所の候補として見てください。運休の見込みではありません。</p>
     <div class="box"><span class="ic ic-weather-pouring c-rail"></span> <b>今の雨</b>
       <div id="risk-now">${riskHtml}</div></div>
-    <p class="sub"><b>「ここで止まったら」を 1 つ選んでください。</b>駅と駅のあいだごとにまとめています。地図の線を押しても選べます。</p>
-    <div id="sec-list">${groups.length ? groups.map((g, i) => `
+    ${groups.length ? `<p class="sub"><b>深い浸水（3m 以上）の想定が長い順に、駅と駅のあいだを ${top.length} つ</b>出しています。「ここで止まったら」を 1 つ選んでください。</p>` : ""}
+    <div id="sec-list">${groups.length ? top.map((i, r) => { const g = groups[i]; return `
       <button class="sec ${S.cut && S.cut.grp === i ? "sel" : ""}" data-i="${i}">
-        <div class="ttl">${esc(g.label)}</div>
-        <span class="chip f${g.km3 >= 0.5 ? 3 : 2}">${g.km3 >= 0.5 ? "3m 以上の所あり" : "0.5〜3m"}</span> 0.5m 以上が ${g.km.toFixed(1)}km${g.km3 >= 0.1 ? `（うち 3m 以上 ${g.km3.toFixed(1)}km）` : ""}
+        <div class="ttl"><span class="rank f${g.km3 >= 0.5 ? 3 : 2}">${r + 1}</span>${esc(g.label)}</div>
+        <span class="chip f${g.km3 >= 0.5 ? 3 : 2}">${g.km3 >= 0.5 ? `3m 以上 ${g.km3.toFixed(1)}km` : "0.5〜3m"}</span> 0.5m 以上の想定が ${g.km.toFixed(1)}km
         <div class="d sub">発から ${Math.round(g.from)}〜${Math.round(g.to)}km</div>
-      </button>`).join("") : `<p class="note">この経路の線路には、0.5m 以上の浸水が想定される区間は見つかりませんでした。地図の線を押すと、任意の場所で止めて計画を作れます。</p>`}</div>
+      </button>`; }).join("") : `<p class="note">この経路の線路には、0.5m 以上の浸水が想定される区間は見つかりませんでした。地図の線を押すと、任意の場所で止めて計画を作れます。</p>`}</div>
+    ${rest > 0 ? `<p class="note">ほかに浸水が想定される駅と駅のあいだが ${rest} あります（地図の色の付いた所）。地図の線を押すと、どこでも止めて計画を作れます。</p>` : ""}
     <p class="note">浸水想定は国土地理院 ハザードマップポータルの「洪水浸水想定区域（想定最大規模）」を線路の上で読んだもの（1 画素およそ 30m）。土砂災害・高潮・内水は入っていません。</p>`;
-  $("v-risk").querySelectorAll(".sec").forEach((b) => b.onclick = async () => {
-    const g = S.groups[+b.dataset.i];
-    S.cut = { leg: g.cut.leg, km: g.cut.km, grp: +b.dataset.i };
-    await computePlans(); go(2);
-  });
+  $("v-risk").querySelectorAll(".sec").forEach((b) => b.onclick = () => pickGroup(+b.dataset.i));
+}
+async function pickGroup(i) {
+  const g = S.groups[i];
+  S.cut = { leg: g.cut.leg, km: g.cut.km, grp: i };
+  await computePlans(); go(2);
+}
+function ferryTxt(road) {
+  return road.ferries.length ? `（うちフェリー ${road.ferries.map(([n, k]) => `${esc(n)} ${Math.round(k)}km`).join("・")}）` : "";
 }
 
 function truckFloodHtml() {
@@ -230,7 +243,7 @@ function renderPlan() {
         <span class="tag"><span class="ic ic-${PLAN_TXT[p.kind].ic}"></span>${PLAN_TXT[p.kind].tag}</span>
         <div class="ttl">${esc(planTitle(p))}</div>
         <div><b>${fmtT(p.hand)}</b> に受け取れる　<span class="delay ${p.delay > 0 ? "late" : "early"}">${fmtDelay(p.delay)}</span></div>
-        <div class="d sub">トラック ${Math.round(p.road.km)}km・運転 ${fmtDur(p.drive.drive)}${p.drive.rests ? `・休息 ${p.drive.rests} 回` : ""}${p.road.est ? "（道路の経路が無く直線からの目安。海を渡るならフェリーが要る）" : ""}${p.kind === "A" && p.rail2 ? `・${esc(shortName(p.Y))} を ${fmtT(p.o2)} に出る列車` : ""}</div>
+        <div class="d sub">トラック ${Math.round(p.road.km)}km${ferryTxt(p.road)}・運転 ${fmtDur(p.drive.drive)}${p.drive.rests ? `・休息 ${p.drive.rests} 回` : ""}${p.kind === "A" && p.rail2 ? `・${esc(shortName(p.Y))} を ${fmtT(p.o2)} に出る列車` : ""}</div>
         ${floodLine(p)}
       </button>`).join("")}
     ${plans.some((p) => p.kind === "A") ? "" : `<p class="note">先の駅から列車に戻る経路が見つからなかったため、「区間だけトラック」は出していません。</p>`}
@@ -269,7 +282,7 @@ function renderMemo() {
       <h3><span class="ic ic-calendar-check-outline c-rail"></span>決めておくこと</h3>
       <ol>
         <li><b>切り替えの目安</b>：例）気象庁のキキクル（浸水害・洪水）で経路の近くが「警戒」になったら／JR貨物が運転の見合わせを発表したら <span class="fill">　</span></li>
-        <li><b>代わりのトラックの手配先と台数</b>：${esc(shortName(p.X))} → ${esc(shortName(p.Y))}（${Math.round(p.road.km)}km）を 1 日 <span class="fill">　</span> 台。手配する会社 <span class="fill">　</span></li>
+        <li><b>代わりのトラックの手配先と台数</b>：${esc(shortName(p.X))} → ${esc(shortName(p.Y))}（${Math.round(p.road.km)}km）を 1 日 <span class="fill">　</span> 台。手配する会社 <span class="fill">　</span>${p.road.ferries.length ? `。フェリー（${p.road.ferries.map(([n]) => esc(n)).join("・")}）の予約` : ""}</li>
         <li><b>降ろす駅で荷役できるか</b>：${esc(sName(p.X))}${p.kind === "A" ? `・${esc(sName(p.Y))}` : ""} の荷役・コンテナの置き場</li>
         <li><b>着荷主に了解をとる遅れ</b>：${fmtDelay(p.delay)} まで（${fmtT(p.hand)} 受け取り）</li>
         <li><b>増える費用の分け方</b>：国の標準約款では、天災による遅れは通運事業者の責任にならない。前もって決めておく</li>
@@ -357,7 +370,7 @@ async function initMap() {
   map.addSource("net", { type: "geojson", data: fc(net) });
   map.addLayer({ id: "net", type: "line", source: "net", paint: { "line-color": "#8aa4ab", "line-width": ["interpolate", ["linear"], ["zoom"], 4, 0.8, 9, 2], "line-opacity": 0.7 } });
 
-  for (const id of ["route", "route-flood", "plan-rail", "plan-truck", "marks"]) map.addSource(id, { type: "geojson", data: fc([]) });
+  for (const id of ["route", "route-flood", "plan-rail", "plan-truck", "marks", "ranks"]) map.addSource(id, { type: "geojson", data: fc([]) });
   map.addLayer({ id: "route-case", type: "line", source: "route", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#fff", "line-width": 8 } });
   map.addLayer({ id: "route", type: "line", source: "route", layout: { "line-cap": "round", "line-join": "round" },
     paint: { "line-color": ["case", ["==", ["get", "truck"], 1], "#e8590c", "#0b7285"], "line-width": 4.5, "line-opacity": ["case", ["==", ["get", "dim"], 1], 0.35, 1] } });
@@ -372,15 +385,25 @@ async function initMap() {
   map.addLayer({ id: "stations", type: "circle", source: "stations",
     paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 4, 2, 9, 5], "circle-color": ["case", ["==", ["get", "k"], "station"], "#0b7285", "#fff"], "circle-stroke-color": "#0b7285", "circle-stroke-width": 1.2 } });
   map.addLayer({ id: "stations-label", type: "symbol", source: "stations", minzoom: 7,
-    layout: { "text-field": ["get", "n"], "text-size": 11, "text-offset": [0, 1.1], "text-anchor": "top" }, paint: { "text-color": "#095c6b", "text-halo-color": "#fff", "text-halo-width": 1.5 } });
+    layout: { "text-field": ["get", "n"], "text-font": FONT, "text-size": 11, "text-offset": [0, 1.1], "text-anchor": "top" }, paint: { "text-color": "#095c6b", "text-halo-color": "#fff", "text-halo-width": 1.5 } });
 
   map.addLayer({ id: "marks", type: "symbol", source: "marks",
-    layout: { "icon-image": ["get", "icon"], "icon-anchor": ["case", ["in", "pin", ["get", "icon"]], "bottom", "center"], "icon-allow-overlap": true, "text-field": ["get", "label"], "text-size": 12, "text-offset": [0, 0.9], "text-anchor": "top", "text-optional": true },
+    layout: { "icon-image": ["get", "icon"], "icon-anchor": ["case", ["in", "pin", ["get", "icon"]], "bottom", "center"], "icon-allow-overlap": true, "text-field": ["get", "label"], "text-font": FONT, "text-size": 12, "text-offset": [0, 0.9], "text-anchor": "top", "text-optional": true },
     paint: { "text-color": "#1f2933", "text-halo-color": "#fff", "text-halo-width": 2 } });
+
+  // 止まるかもしれない場所の順位（上位 5 つ）
+  map.addLayer({ id: "ranks", type: "circle", source: "ranks",
+    paint: { "circle-radius": 11, "circle-color": ["match", ["get", "c"], 3, FCOL[3], FCOL[2]], "circle-stroke-color": "#fff", "circle-stroke-width": 2 } });
+  map.addLayer({ id: "ranks-label", type: "symbol", source: "ranks",
+    layout: { "text-field": ["to-string", ["get", "r"]], "text-font": ["Noto Sans Bold"], "text-size": 13, "text-allow-overlap": true },
+    paint: { "text-color": "#fff" } });
+  map.on("click", "ranks", (e) => { if (S.step === 1 && e.features.length) { e.preventDefault(); pickGroup(e.features[0].properties.i); } });
+  map.on("mouseenter", "ranks", () => map.getCanvas().style.cursor = "pointer");
+  map.on("mouseleave", "ranks", () => map.getCanvas().style.cursor = "");
 
   // 線を押して止める場所を選ぶ
   map.on("click", "route", async (e) => {
-    if (!S.geo || S.step > 2) return;
+    if (!S.geo || S.step > 2 || e.defaultPrevented) return;
     const c = nearestOnRoute([e.lngLat.lng, e.lngLat.lat]);
     if (!c) return;
     S.cut = c; await computePlans(); go(2);
@@ -450,12 +473,16 @@ function fitRoute(extra = []) {
 
 function drawMap() {
   if (!map || !map.getSource("route") || !S.geo) return;
-  const t = S.trip, R = [], F = [], M = [], PR = [], PT = [];
+  const t = S.trip, R = [], F = [], M = [], PR = [], PT = [], RK = [];
   const o = t.L[0][0], d = t.L[t.L.length - 1][2];
   const planMode = S.step >= 2 && S.res;
   S.geo.legs.forEach((l) => R.push(line(l.shape.pts, { truck: l.tr === "0" ? 1 : 0, dim: planMode ? 1 : 0 })));
   if (S.step === 1) {
     S.geo.legs.forEach((l) => { if (l.tr !== "0") for (const [x, y, c] of l.shape.fl) if (c >= 2) F.push(line(slice(l.shape.pts, l.shape.cum, x, y), { c })); });
+    S.top.forEach((i, r) => {
+      const g = S.groups[i], l = S.geo.legs[g.cut.leg];
+      RK.push(point(pointAt(l.shape.pts, l.shape.cum, g.cut.km), { r: r + 1, i, c: g.km3 >= 0.5 ? 3 : 2 }));
+    });
   }
   M.push(point([DATA.byCode[o].lon, DATA.byCode[o].lat], { icon: "pin-from", label: shortName(o) }));
   M.push(point([DATA.byCode[d].lon, DATA.byCode[d].lat], { icon: "pin-to", label: shortName(d) }));
@@ -490,6 +517,7 @@ function drawMap() {
   map.getSource("plan-rail").setData(fc(PR));
   map.getSource("plan-truck").setData(fc(PT));
   map.getSource("marks").setData(fc(M));
+  map.getSource("ranks").setData(fc(RK.reverse()));
 }
 
 function legend() {

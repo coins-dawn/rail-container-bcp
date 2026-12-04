@@ -11,7 +11,7 @@ const ASSUME = {
   dayDrive: 540,       // 1 日の運転は 9 時間まで
   dayRest: 660,        //   そのあと 11 時間休む
   transship: 60,       // 駅でコンテナを積み替える時間（1 回）
-  fallbackDetour: 1.25, fallbackSpeed: 60, // 道路の経路が無いときの目安
+  ferryWait: 60,       // フェリーの乗船手続き（1 回）。出航の時刻は考えない
 };
 
 function decodePolyline(s) {
@@ -102,30 +102,43 @@ async function truckFrom(code) {
   return DATA.truck[code];
 }
 
-// 道路の経路（OSRM で前もって計算）。無ければ直線の目安
+// 道路の経路（OSRM で前もって計算。フェリーを含む）
+function roadOf(r, rev) {
+  const [km, min, p, seq, ferries] = r;
+  const pts = decodePolyline(p);
+  return { km, min, pts: rev ? pts.reverse() : pts, seq: seq ? (rev ? seq.slice().reverse() : seq) : [min], ferries: ferries ? (rev ? ferries.slice().reverse() : ferries) : [] };
+}
 async function roadRoute(a, b) {
-  const A = DATA.byCode[a], B = DATA.byCode[b];
-  if (a === b) return { km: 0, min: 0, pts: [[A.lon, A.lat], [A.lon, A.lat]], est: false };
+  const A = DATA.byCode[a];
+  if (a === b) return { km: 0, min: 0, pts: [[A.lon, A.lat], [A.lon, A.lat]], seq: [0], ferries: [] };
   const t = await truckFrom(a);
-  if (t[b]) { const [km, min, p] = t[b]; return { km, min, pts: decodePolyline(p), est: false }; }
+  if (t[b]) return roadOf(t[b], false);
   const t2 = await truckFrom(b);
-  if (t2[a]) { const [km, min, p] = t2[a]; return { km, min, pts: decodePolyline(p).reverse(), est: false }; }
-  const km = hav([A.lon, A.lat], [B.lon, B.lat]) * ASSUME.fallbackDetour;
-  return { km, min: km / ASSUME.fallbackSpeed * 60, pts: [[A.lon, A.lat], [B.lon, B.lat]], est: true };
+  if (t2[a]) return roadOf(t2[a], true);
+  return null;
 }
 
-// 改善基準告示に沿った 1 人乗務の目安: 4 時間ごとに 30 分、1 日 9 時間まで運転したら 11 時間休む
-function truckDrive(t0, roadMin) {
-  let drive = roadMin * ASSUME.truckFactor, t = t0, day = 0, cont = 0, breaks = 0, rests = 0;
-  const total = drive;
-  while (drive > 1e-6) {
-    const step = Math.min(drive, ASSUME.driveBlock - cont, ASSUME.dayDrive - day);
-    t += step; drive -= step; cont += step; day += step;
-    if (drive <= 1e-6) break;
-    if (day >= ASSUME.dayDrive) { t += ASSUME.dayRest; day = 0; cont = 0; rests++; }
-    else if (cont >= ASSUME.driveBlock) { t += ASSUME.driveBreak; cont = 0; breaks++; }
-  }
-  return { arr: t, drive: total, breaks, rests };
+// 改善基準告示に沿った 1 人乗務の目安: 4 時間ごとに 30 分、1 日 9 時間まで運転したら 11 時間休む。
+// フェリーに乗っている時間は休み（休息期間）として扱う: 連続運転はそこで切れ、11 時間以上なら 1 日の運転もそこで切れる
+function truckDrive(t0, road) {
+  let t = t0, day = 0, cont = 0, breaks = 0, rests = 0, total = 0, ferry = 0;
+  road.seq.forEach((m, i) => {
+    if (i % 2 === 1) { // フェリー
+      const f = m + ASSUME.ferryWait;
+      t += f; ferry += f; cont = 0;
+      if (f >= ASSUME.dayRest) day = 0;
+      return;
+    }
+    let drive = m * ASSUME.truckFactor;
+    total += drive;
+    while (drive > 1e-6) {
+      if (day >= ASSUME.dayDrive) { t += ASSUME.dayRest; day = 0; cont = 0; rests++; }
+      else if (cont >= ASSUME.driveBlock) { t += ASSUME.driveBreak; cont = 0; breaks++; }
+      const step = Math.min(drive, ASSUME.driveBlock - cont, ASSUME.dayDrive - day);
+      t += step; drive -= step; cont += step; day += step;
+    }
+  });
+  return { arr: t, drive: total, breaks, rests, ferry };
 }
 
 function alignMod(mod, after) { let t = after - (((after % 1440) + 1440) % 1440) + mod; if (t < after) t += 1440; return t; }
@@ -204,7 +217,8 @@ async function buildPlans(trip, geo, cut) {
   for (const [Y, kY] of after) {
     if (kY - cut.km > 250) break;
     const road = await roadRoute(X, Y);
-    const dr = truckDrive(tX + ASSUME.transship, road.min);
+    if (!road) continue;
+    const dr = truckDrive(tX + ASSUME.transship, road);
     const tY = dr.arr + ASSUME.transship;
     if (Y === dest) { A = { kind: "A", X, Y, road, drive: dr, tY, rail2: null, hand: tY + 30 }; break; }
     const rs = (await routesFrom(Y))[dest] || [];
@@ -222,17 +236,15 @@ async function buildPlans(trip, geo, cut) {
   // B: 手前の駅から届け先の駅まで、トラックで
   {
     const road = await roadRoute(X, dest);
-    const dr = truckDrive(tX + ASSUME.transship, road.min);
-    plans.push({ kind: "B", X, Y: dest, road, drive: dr, hand: dr.arr });
+    if (road) plans.push({ kind: "B", X, Y: dest, road, drive: truckDrive(tX + ASSUME.transship, road), hand: 0 });
   }
 
   // C: 雨の予報が出た段階で、はじめからトラックに切り替える
   {
     const road = await roadRoute(origin, dest);
-    const dr = truckDrive(trip.o, road.min);
-    plans.push({ kind: "C", X: origin, Y: dest, road, drive: dr, hand: dr.arr });
+    if (road) plans.push({ kind: "C", X: origin, Y: dest, road, drive: truckDrive(trip.o, road), hand: 0 });
   }
-  plans.forEach((p) => p.delay = p.hand - normal);
+  plans.forEach((p) => { if (p.kind !== "A") p.hand = p.drive.arr; p.delay = p.hand - normal; });
   return { cutPt, X, tX, plans };
 }
 

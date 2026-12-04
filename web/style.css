@@ -69,6 +69,8 @@ select { display: block; width: 100%; margin-top: 4px; padding: 8px; font-size: 
 .sec:hover { border-color: #b9c2cb; }
 .sec.sel { border-color: var(--f3); box-shadow: 0 0 0 2px #fde2e2; }
 .sec .ttl { font-weight: 700; font-size: 14px; }
+.rank { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; color: #fff; font-size: 12px; font-weight: 700; margin-right: 6px; vertical-align: 1px; border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.12); }
+.rank.f3 { background: #d62828; } .rank.f2 { background: #f4a261; }
 .sec .bar { display: inline-block; height: 8px; border-radius: 4px; vertical-align: 1px; margin-right: 6px; }
 .chip { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; font-weight: 700; padding: 1px 8px; border-radius: 99px; }
 .chip.f1 { background: #fbf3da; color: #8a6d00; } .chip.f2 { background: #fdebdc; color: #a4500b; } .chip.f3 { background: #fde2e2; color: #a61e1e; }
