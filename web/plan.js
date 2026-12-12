@@ -12,6 +12,7 @@ const ASSUME = {
   dayRest: 660,        //   そのあと 11 時間休む
   transship: 60,       // 駅でコンテナを積み替える時間（1 回）
   ferryWait: 60,       // フェリーの乗船手続き（1 回）。出航の時刻は考えない
+  rejoinMax: 250,      // 止まる区間の先、列車に戻す駅を探す範囲（km）
 };
 
 function decodePolyline(s) {
@@ -197,11 +198,24 @@ function hazardSections(geo) {
   return out.filter((s) => s.km + s.kd >= 0.2);
 }
 
-function floodTotals(geo) {
-  const t = { 1: 0, 2: 0, 3: 0 };
-  geo.legs.forEach((l) => { if (l.tr !== "0") l.shape.fl.forEach(([x, y, c]) => t[c] += y - x); });
-  return t;
+// ------------------------------------------------------------------ 天気と、止まる見込みの区間
+// 天気（左のペインで選ぶ）。0 晴れの日・1 通常の雨の日・2 年に数回の大雨の日
+const RAIN = [
+  { name: "晴れの日", short: "晴れ", ic: "weather-sunny" },
+  { name: "通常の雨の日", short: "雨", ic: "weather-rainy" },
+  { name: "年に数回の大雨の日", short: "大雨", ic: "weather-pouring" },
+];
+// 区間（駅と駅のあいだ）が止まる見込みになる、いちばん弱い天気（このサービスの仮定。about.html に同じ値を書く）
+//   通常の雨から: 土砂災害警戒区域を 10km 以上通る（崖崩れ・土石流のおそれが続く）
+//   大雨から: 3m 以上の浸水想定と土砂災害警戒区域を、合わせて 20km 以上通る
+//   どちらでもない区間は、大雨でも止まらない見込みとする
+const STOP_RULE = { rainDosha: 10, heavySum: 20 };
+function stopLevel(g) {
+  if (g.kd >= STOP_RULE.rainDosha) return 1;
+  if (g.km3 + g.kd >= STOP_RULE.heavySum) return 2;
+  return 0;
 }
+function stopsIn(level, rain) { return level > 0 && rain >= level; }
 
 // 区間の中のある位置に、列車が何時ごろいるか（発と着の時刻で按分）
 function timeOnLeg(leg, km) {
@@ -209,73 +223,157 @@ function timeOnLeg(leg, km) {
   return leg.dep + (leg.arr - leg.dep) * (km / (leg.shape.len || 1));
 }
 
-function nearestStations(leg, km) {
-  const track = leg.shape.near.filter(([c]) => DATA.byCode[c] && DATA.byCode[c].k === "station");
-  const before = track.filter(([, k]) => k < km - 0.3);
-  const after = track.filter(([, k]) => k > km + 0.3);
-  return { before: before.length ? before[before.length - 1] : [leg.a, 0], after };
+// 経路の線路の近くにある駅を、経路の順に（off = 発からの km）
+function routeStations(trip, geo) {
+  const out = [];
+  geo.legs.forEach((l, li) => {
+    if (l.tr === "0") return;
+    for (const [c, km] of l.shape.near) {
+      if (!DATA.byCode[c] || DATA.byCode[c].k !== "station") continue;
+      if (out.length && out[out.length - 1].c === c) continue;
+      out.push({ c, off: l.off + km, leg: li, km });
+    }
+  });
+  const o = trip.L[0][0], d = trip.L[trip.L.length - 1][2];
+  if (!out.length || out[0].c !== o) out.unshift({ c: o, off: 0, leg: 0, km: 0 });
+  if (out[out.length - 1].c !== d) out.push({ c: d, off: geo.len, leg: geo.legs.length - 1, km: geo.legs[geo.legs.length - 1].shape.len });
+  return out;
+}
+function stationTime(trip, geo, s) { return s.off <= 0 ? trip.o : timeOnLeg(geo.legs[s.leg], s.km) ?? trip.o; }
+
+// 道路の距離・所要時間だけ（形のファイルは取りに行かない）
+async function roadTime(a, b) {
+  if (a === b) return { km: 0, min: 0, seq: [0], ferries: [] };
+  let r = (await truckFrom(a))[b], rev = false;
+  if (!r) { r = (await truckFrom(b))[a]; rev = true; }
+  if (!r) return null;
+  const [km, min, seq, ferries] = r;
+  return { km, min, seq: seq ? (rev ? seq.slice().reverse() : seq) : [min], ferries: ferries ? (rev ? ferries.slice().reverse() : ferries) : [] };
 }
 
-// 列車の経路が、止まった地点の近く（2km 以内）を通るか
-function passesCut(trip, cutPt) {
+// 列車の経路が、止まる見込みの地点のどれかの近く（2km 以内）を通るか
+const passCache = new WeakMap();
+function passesAny(trip, pts) {
+  if (!pts.length) return false;
+  const key = pts.map((p) => p.join(",")).join(";");
+  let m = passCache.get(trip);
+  if (!m) passCache.set(trip, m = new Map());
+  if (m.has(key)) return m.get(key);
+  let hit = false;
   for (const [a, , b] of trip.L) {
     const s = legShape(a, b);
-    for (let i = 0; i < s.pts.length; i++) {
-      if (hav(s.pts[i], cutPt) < 2) return true;
-      if (i > 0) { // 間引いた点のあいだも見る
-        const m = [(s.pts[i][0] + s.pts[i - 1][0]) / 2, (s.pts[i][1] + s.pts[i - 1][1]) / 2];
-        if (hav(m, cutPt) < 2) return true;
+    for (let i = 0; i < s.pts.length && !hit; i++) {
+      const q = s.pts[i];
+      const mid = i > 0 ? [(q[0] + s.pts[i - 1][0]) / 2, (q[1] + s.pts[i - 1][1]) / 2] : q;  // 間引いた点のあいだも見る
+      hit = pts.some((p) => hav(q, p) < 2 || hav(mid, p) < 2);
+    }
+    if (hit) break;
+  }
+  m.set(key, hit);
+  return hit;
+}
+// Y を after より後に出て T に着く列車のうち、止まる見込みの地点を通らず、いちばん早く着くもの
+async function bestRail(Y, T, after, pts) {
+  let best = null;
+  for (const r of (await routesFrom(Y))[T] || []) {
+    if (passesAny(r, pts)) continue;
+    const o = alignMod(((r.o % 1440) + 1440) % 1440, after);
+    const h = o + (r.h - r.o);
+    if (!best || h < best.h) best = { trip: r, o, h };
+  }
+  return best;
+}
+
+// 止まる見込みの区間だけをトラックで運び、そのあいだは列車に戻す運び方のうち、いちばん早く届くもの。
+// 同じ時刻に届くなら、トラックで走る距離の短いもの（同じ列車に間に合うなら、なるべく止まる区間の近くまで列車で行く）。
+// 経路の近くの駅を点に、「列車」「トラック」を交互に乗り継ぐ。どちらも経路の先へ進むだけなので、駅の順に
+// （着く時刻, トラックの km）の組で負けない候補だけを残していけば足りる
+//   はじめ: 予定の列車で、最初の止まる区間の手前の駅まで
+//   トラック: 止まる区間をまるごと越える駅どうし（届け先の駅まで行くのは B なので含めない）。越えた先 rejoinMax km まで
+//   列車: 止まる見込みの地点を通らない列車（時刻表のコンテナの経路）
+async function railTruckPlan(trip, geo, ST, stops, pts) {
+  const origin = trip.L[0][0], n = ST.length, di = n - 1;  // di: 届け先の駅（routeStations が最後に置く）
+  const covers = (i, j) => {
+    const x = ST[i].off, y = ST[j].off;
+    let last = -1;
+    for (const s of stops) {
+      if (!(s.bOff > x + 0.3 && s.aOff < y - 0.3)) continue;
+      if (s.aOff < x - 0.3 || s.bOff > y + 0.3) return false;  // 止まる区間の途中で乗り換えない
+      last = Math.max(last, s.bOff);
+    }
+    return last >= 0 && y - last <= ASSUME.rejoinMax;
+  };
+  const L = { rail: ST.map(() => []), truck: ST.map(() => []) };
+  const add = (list, lab) => {
+    if (list.some((x) => x.t <= lab.t && x.km <= lab.km)) return;
+    for (let k = list.length - 1; k >= 0; k--) if (lab.t <= list[k].t && lab.km <= list[k].km) list.splice(k, 1);
+    list.push(lab);
+  };
+  ST.forEach((s, i) => { if (s.off <= stops[0].aOff + 0.3) add(L.rail[i], { t: stationTime(trip, geo, s), km: 0, at: i, orig: true }); });
+  for (let i = 0; i < di; i++) {
+    for (const lab of L.rail[i]) {
+      for (let j = i + 1; j < di; j++) {
+        if (!covers(i, j)) continue;
+        const road = await roadTime(ST[i].c, ST[j].c);
+        if (!road) continue;
+        const drive = truckDrive(lab.t + ASSUME.transship, road);
+        add(L.truck[j], { t: drive.arr, km: lab.km + road.km, at: j, prev: lab, hop: { type: "truck", from: ST[i].c, to: ST[j].c, road, drive } });
+      }
+    }
+    for (const lab of L.truck[i]) {
+      for (let j = i + 1; j <= di; j++) {
+        const r = await bestRail(ST[i].c, ST[j].c, lab.t + ASSUME.transship, pts);
+        if (r) add(L.rail[j], { t: r.h, km: lab.km, at: j, prev: lab, hop: { type: "rail", trip: r.trip, from: ST[i].c, to: ST[j].c, dep: r.o, arr: r.h } });
       }
     }
   }
-  return false;
+  const fin = L.rail[di].filter((x) => !x.orig);
+  if (!fin.length) return null;
+  const best = fin.reduce((a, b) => (b.t < a.t || (b.t === a.t && b.km < a.km) ? b : a));
+  const hops = [];
+  let lab = best;
+  for (; !lab.orig; lab = lab.prev) hops.unshift(lab.hop);
+  if (ST[lab.at].off > 0.5) hops.unshift({ type: "rail", orig: true, from: origin, to: ST[lab.at].c, toOff: ST[lab.at].off, dep: trip.o, arr: lab.t });
+  return { hops, hand: best.t };
 }
 
-// 止まったときの 3 つの運び方
-async function buildPlans(trip, geo, cut) {
-  const leg = geo.legs[cut.leg];
-  const cutPt = pointAt(leg.shape.pts, leg.shape.cum, cut.km);
+// 止まる見込みの区間をすべて避ける 3 つの運び方。
+// stops = [{ aOff, bOff（区間の両端の駅の、発からの km）, pt（区間の中でいちばん危ない地点） }]（経路の順）
+// 運び方は「列車」「トラック」の区切り（hops）の並び
+async function buildPlans(trip, geo, stops) {
   const origin = trip.L[0][0], dest = trip.L[trip.L.length - 1][2];
-  const normal = trip.h;
-  const { before, after } = nearestStations(leg, cut.km);
-  const X = before[0];
-  const tX = timeOnLeg(leg, before[1]) ?? trip.o;
+  const ST = routeStations(trip, geo), pts = stops.map((s) => s.pt);
+  let X1 = ST[0];
+  for (const x of ST) if (x.off <= stops[0].aOff + 0.3) X1 = x;
+  const t1 = stationTime(trip, geo, X1);
+  const firstRail = X1.off > 0.5 ? [{ type: "rail", orig: true, from: origin, to: X1.c, toOff: X1.off, dep: trip.o, arr: t1 }] : [];
+  const truckHop = (from, to, road, dep) => ({ type: "truck", from, to, road, drive: truckDrive(dep, road) });
   const plans = [];
 
-  // A: 区間だけトラックで代行して、先の駅から列車に戻る
-  let A = null;
-  for (const [Y, kY] of after) {
-    if (kY - cut.km > 250) break;
-    const road = await roadRoute(X, Y);
-    if (!road) continue;
-    const dr = truckDrive(tX + ASSUME.transship, road);
-    const tY = dr.arr + ASSUME.transship;
-    if (Y === dest) { A = { kind: "A", X, Y, road, drive: dr, tY, rail2: null, hand: tY + 30 }; break; }
-    const rs = (await routesFrom(Y))[dest] || [];
-    let best = null;
-    for (const r of rs) {
-      if (passesCut(r, cutPt)) continue;
-      const o = alignMod(((r.o % 1440) + 1440) % 1440, tY);
-      const h = o + (r.h - r.o);
-      if (!best || h < best.hand) best = { trip: r, o, hand: h };
-    }
-    if (best) { A = { kind: "A", X, Y, road, drive: dr, tY, rail2: best.trip, o2: best.o, hand: best.hand }; break; }
-  }
-  if (A) plans.push(A);
-
-  // B: 手前の駅から届け先の駅まで、トラックで
+  // A: 止まる見込みの区間だけトラックで運び、そのあいだは列車に戻す
+  const A = await railTruckPlan(trip, geo, ST, stops, pts);
+  if (A) plans.push({ kind: "A", ...A });
+  // B: 最初の止まる区間の手前の駅から、届け先の駅までトラックで
   {
-    const road = await roadRoute(X, dest);
-    if (road) plans.push({ kind: "B", X, Y: dest, road, drive: truckDrive(tX + ASSUME.transship, road), hand: 0 });
+    const road = await roadTime(X1.c, dest);
+    if (road) { const tr = truckHop(X1.c, dest, road, t1 + ASSUME.transship); plans.push({ kind: "B", hops: firstRail.concat([tr]), hand: tr.drive.arr }); }
   }
-
   // C: 雨の予報が出た段階で、はじめからトラックに切り替える
   {
-    const road = await roadRoute(origin, dest);
-    if (road) plans.push({ kind: "C", X: origin, Y: dest, road, drive: truckDrive(trip.o, road), hand: 0 });
+    const road = await roadTime(origin, dest);
+    if (road) { const tr = truckHop(origin, dest, road, trip.o); plans.push({ kind: "C", hops: [tr], hand: tr.drive.arr }); }
   }
-  plans.forEach((p) => { if (p.kind !== "A") p.hand = p.drive.arr; p.delay = p.hand - normal; });
-  return { cutPt, X, tX, plans };
+
+  // 地図に描く形（トラックの道は形のファイルを取りに行く）
+  for (const p of plans) {
+    for (const h of p.hops) if (h.type === "truck") h.road = await roadRoute(h.from, h.to) || h.road;
+    p.trucks = p.hops.filter((h) => h.type === "truck");
+    const km = p.trucks.reduce((x, h) => x + h.road.km, 0);
+    p.truckKm = km;
+    p.prio = km > 0 ? p.trucks.reduce((x, h) => x + (h.road.prio ?? 1) * h.road.km, 0) / km : 1;
+    p.delay = p.hand - trip.h;
+  }
+  return { stops, plans };
 }
 
 // 表示用

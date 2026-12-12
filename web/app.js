@@ -1,22 +1,24 @@
 // 画面: 条件の入力・3 つの段階（普段 → 危ない区間 → 代替案）・地図
 "use strict";
 
-const S = { trip: null, geo: null, step: 0, sections: [], groups: [], top: [], cut: null, res: null, planSel: 0, risk: null, floodRoad: {} };
+// rain: 天気（RAIN の番号）、listed: 雨で止まりうる区間（S.groups の番号、経路の順）、stops: そのうち選んだ天気で止まる見込みの区間
+const S = { trip: null, geo: null, step: 0, rain: 1, sections: [], groups: [], listed: [], stops: [], focus: null, res: null, planSel: 0, risk: null };
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const CLS = { 1: "0.5m 未満", 2: "0.5〜3m", 3: "3m 以上" };
 const FCOL = { 1: "#e9c46a", 2: "#f4a261", 3: "#d62828", 4: "#8a5a2b" };  // 4: 土砂災害警戒区域（線路の上）
 const NONE_COL = "#6c757d";  // 代わりのトラックの、緊急輸送道路・重要物流道路でない所
+const OFF_COL = "#adb5bd";   // 選んだ天気では走れる見込みの区間の番号
 // 地図の文字。OpenFreeMap の文字のデータにある書体を指定する（既定の Open Sans は無く、英数字が出ない）
 const FONT = ["Noto Sans Regular"];
 const STEPS = ["普段", "危ない区間", "代替案"];
 
-// サンプル: 発・着・列車（出線の時刻）・止める地点（任意）
+// サンプル: 発・着・列車（出線の時刻）
 const SAMPLES = [
-  { label: "東京タ → 福岡タ（山陽線の広島の東で止まったら）", from: "4505", to: "9019", out: "22:06", cutAt: [132.655, 34.428] },
-  { label: "福岡タ → 東京タ（東海道線で止まったら）", from: "9019", to: "4505", out: "17:07", cutAt: null },
-  { label: "札幌タ → 東京タ", from: "1525", to: "4505", out: null, cutAt: null },
-  { label: "名古屋タ → 福岡タ", from: "5410", to: "9019", out: null, cutAt: null },
+  { label: "東京タ → 福岡タ", from: "4505", to: "9019", out: "22:06" },
+  { label: "福岡タ → 東京タ", from: "9019", to: "4505", out: "17:07" },
+  { label: "札幌タ → 東京タ", from: "1525", to: "4505", out: null },
+  { label: "名古屋タ → 福岡タ", from: "5410", to: "9019", out: null },
 ];
 
 // ------------------------------------------------------------------ 入力
@@ -37,7 +39,8 @@ async function optionsTo() {
 // 発・着の駅を変えたら、前の結果は消して、地図のピンを選んだ駅に合わせる
 function clearResult() {
   if (S.trip) {
-    Object.assign(S, { trip: null, geo: null, step: 0, sections: [], groups: [], top: [], cut: null, res: null, planSel: 0, risk: null, floodRoad: {}, truckFlood: null, normalTruck: null });
+    planJob++;
+    Object.assign(S, { trip: null, geo: null, step: 0, sections: [], groups: [], listed: [], stops: [], focus: null, res: null, planSel: 0, risk: null, normalTruck: null });
     $("stepper").hidden = true; show("v-empty");
   }
   drawMap(); legend();
@@ -73,33 +76,48 @@ function renderStepper() {
   const el = $("stepper");
   el.hidden = !S.trip;
   el.innerHTML = STEPS.map((t, i) => {
-    const ok = i <= 1 || (i === 2 && S.cut);
+    const ok = i <= 1 || (i === 2 && S.stops.length > 0);
     return `${i ? '<span class="arrow">›</span>' : ""}<button data-s="${i}" class="${S.step === i ? "on" : ""}" ${ok ? "" : "disabled"}>${i + 1} ${t}</button>`;
   }).join("");
   el.querySelectorAll("button").forEach((b) => b.onclick = () => go(+b.dataset.s));
 }
 function show(id) { ["v-empty", "v-normal", "v-risk", "v-plan"].forEach((v) => $(v).hidden = v !== id); }
-function go(step) {
-  S.step = step; renderStepper();
+async function go(step, { scroll = true } = {}) {
+  S.step = step; S.focus = null; renderStepper();
   [renderNormal, renderRisk, renderPlan][step]();
-  $("res-body").scrollTop = 0;
-  if (window.innerWidth <= 900) document.querySelector(".mapwrap").scrollIntoView({ behavior: "smooth", block: "start" });
+  if (scroll) {
+    $("res-body").scrollTop = 0;
+    if (window.innerWidth <= 900) document.querySelector(".mapwrap").scrollIntoView({ behavior: "smooth", block: "start" });
+  }
   drawMap(); legend();
-  if (step === 2) fitPlan(); else if (step < 2 && S.geo) fitRoute();
+  if (step === 2) {
+    if (!S.res) {
+      const t = S.trip;
+      if (!(await computePlans()) || S.step !== 2 || S.trip !== t) return;
+      renderPlan(); drawMap(); legend();
+    }
+    fitPlan();
+  } else if (S.geo) fitRoute();
 }
 
-async function run(trip, cutAt) {
-  S.trip = trip; S.geo = tripGeometry(trip); S.cut = null; S.res = null; S.planSel = 0; S.risk = null; S.floodRoad = {}; S.truckFlood = null; S.truckDosha = null; S.normalTruck = null;
+async function run(trip) {
+  S.trip = trip; S.geo = tripGeometry(trip); S.res = null; S.planSel = 0; S.risk = null; S.normalTruck = null;
   S.sections = hazardSections(S.geo);
   S.groups = groupSections(S.sections);
-  S.top = topGroups(S.groups, 5);
-  if (cutAt) {
-    const c = nearestOnRoute(cutAt);
-    if (c) S.cut = c;
-  }
+  S.groups.forEach((g) => g.level = stopLevel(g));
+  S.listed = S.groups.map((g, i) => i).filter((i) => S.groups[i].level > 0);
+  applyRain();
   go(0);
-  if (S.cut && await computePlans()) renderStepper();
   checkRisk();
+}
+// 天気に合わせて、止まる見込みの区間を選び直す（代替案は計算し直す）
+function applyRain() {
+  S.stops = S.listed.filter((i) => stopsIn(S.groups[i].level, S.rain));
+  S.res = null; S.planSel = 0; planJob++;
+}
+function rainIcon() {
+  const R = RAIN[S.rain];
+  $("rain-ic").className = `ic ic-${R.ic} wx${S.rain}`;
 }
 
 // 普段の運び方
@@ -148,30 +166,28 @@ async function renderNormal() {
 }
 
 // 止まるかもしれない場所
-function placeLabel(legIdx, km) {
+// 区間の中のある位置の、手前と先の駅（[駅コード, 区間の中の km]）
+function placePair(legIdx, km) {
   const leg = S.geo.legs[legIdx];
   const near = leg.shape.near.filter(([c]) => DATA.byCode[c].k === "station");
   let a = near[0], b = near[near.length - 1];
   for (const n of near) { if (n[1] <= km) a = n; if (n[1] > km) { b = n; break; } }
-  return `${shortName(a[0])}〜${shortName(b[0])}`;
+  return [a, b];
 }
-function secLabel(s) { return placeLabel(s.leg, (s.from + s.to) / 2); }
+// 浸水・土砂の区間を、駅と駅のあいだごとにまとめる（aOff・bOff = 両端の駅の、発からの km）
 function groupSections(secs) {
   const out = [];
   for (const s of secs) {
-    const label = secLabel(s), off = S.geo.legs[s.leg].off;
+    const [pa, pb] = placePair(s.leg, (s.from + s.to) / 2), off = S.geo.legs[s.leg].off;
+    const label = `${shortName(pa[0])}〜${shortName(pb[0])}`;
     const g = out.length && out[out.length - 1].label === label && out[out.length - 1].leg === s.leg ? out[out.length - 1] : null;
-    const w = s.km3 + s.kd + s.km / 10;  // 止める地点は、深い浸水か土砂の区間がいちばん長い所
+    const w = s.km3 + s.kd + s.km / 10;  // 止まる地点の印は、深い浸水か土砂の区間がいちばん長い所
     if (g) { g.km += s.km; g.km3 += s.km3; g.kd += s.kd; g.max = Math.max(g.max, s.max); g.to = off + s.to; if (w > g.best) { g.best = w; g.cut = { leg: s.leg, km: (s.from + s.to) / 2 }; } }
-    else out.push({ label, leg: s.leg, km: s.km, km3: s.km3, kd: s.kd, max: s.max, from: off + s.from, to: off + s.to, best: w, cut: { leg: s.leg, km: (s.from + s.to) / 2 } });
+    else out.push({ label, aOff: off + pa[1], bOff: off + pb[1], leg: s.leg, km: s.km, km3: s.km3, kd: s.kd, max: s.max, from: off + s.from, to: off + s.to, best: w, cut: { leg: s.leg, km: (s.from + s.to) / 2 } });
   }
   return out;
 }
-function topGroups(groups, n) {
-  // 深い浸水（3m 以上）の想定と、土砂災害警戒区域を通る長さの合計が長い順。同じなら 0.5m 以上の浸水の長さの順
-  const w = (g) => g.km3 + g.kd;
-  return groups.map((g, i) => i).sort((x, y) => (w(groups[y]) - w(groups[x])) || (groups[y].km - groups[x].km)).slice(0, n);
-}
+function grpPoint(g) { const l = S.geo.legs[g.cut.leg]; return pointAt(l.shape.pts, l.shape.cum, g.cut.km); }
 // 区間の色: 3m 以上の浸水が 0.5km 以上なら赤、土砂のほうが長ければ茶、それ以外は橙
 function grpClass(g) { return g.km3 >= 0.5 ? 3 : g.kd > g.km ? 4 : 2; }
 function grpChips(g) {
@@ -181,25 +197,45 @@ function grpChips(g) {
   if (g.kd >= 0.1) c.push(`<span class="chip fd">土砂 ${g.kd.toFixed(1)}km</span>`);
   return c.join("");
 }
+// 選んだ天気の見出し（危ない区間・代替案）
+function rainHead(tail) {
+  const R = RAIN[S.rain];
+  return `<div class="wx-h"><span class="ic ic-${R.ic} wx${S.rain}"></span><b>${R.name}</b>${tail}</div>`;
+}
 function renderRisk() {
   show("v-risk");
-  const groups = S.groups, top = S.top;
-  $("v-risk").innerHTML = `
-    <div class="now" id="risk-now">${riskSummary()}</div>
-    <div class="cap">浸水・土砂の想定が長い区間</div>
-    <div id="sec-list">${groups.length ? top.map((i, r) => { const g = groups[i]; return `
-      <button class="sec ${S.cut && S.cut.grp === i ? "sel" : ""}" data-i="${i}">
-        <span class="rank f${grpClass(g) === 4 ? "d" : grpClass(g)}">${r + 1}</span>
+  const n = S.stops.length;
+  const rows = S.listed.map((i, r) => {
+    const g = S.groups[i], on = S.stops.includes(i), L = RAIN[g.level];
+    return `<button class="sec ${on ? "" : "off"} ${S.focus === i ? "sel" : ""}" data-i="${i}">
+        <span class="rank ${on ? `f${grpClass(g) === 4 ? "d" : grpClass(g)}` : "off"}">${r + 1}</span>
         <span class="sec-b"><span class="ttl">${esc(g.label)}</span><span class="chips">${grpChips(g)}</span></span>
-        <span class="ic ic-chevron-right"></span>
-      </button>`; }).join("") : `<p class="empty">想定のある区間はありません</p>`}</div>
-    <p class="hint"><span class="ic ic-gesture-tap"></span>地図の線を押すと、どこでも止められます</p>`;
-  $("v-risk").querySelectorAll(".sec").forEach((b) => b.onclick = () => pickGroup(+b.dataset.i));
+        <span class="lv ${on ? "on" : ""}" title="${L.name}から止まる見込み"><span class="ic ic-${L.ic}"></span>${L.short}</span>
+      </button>`;
+  }).join("");
+  $("v-risk").innerHTML = `
+    ${rainHead(n ? `<span class="chip f3">止まる見込み ${n} 区間</span>` : `<span class="chip ok">止まる見込みなし</span>`)}
+    ${S.listed.length ? `<div id="sec-list">${rows}</div>` : `<p class="empty">雨で止まる見込みの区間はありません</p>`}
+    ${n ? `<button class="next" id="to-plan">代替案を見る<span class="ic ic-chevron-right"></span></button>`
+        : `<div class="okline"><span class="ic ic-train-car-container"></span>普段どおり鉄道で</div>`}
+    <div class="now" id="risk-now">${riskSummary()}</div>`;
+  $("v-risk").querySelectorAll(".sec").forEach((b) => b.onclick = () => focusGroup(+b.dataset.i));
+  if (n) $("to-plan").onclick = () => go(2);
 }
-async function pickGroup(i) {
-  const g = S.groups[i];
-  S.cut = { leg: g.cut.leg, km: g.cut.km, grp: i };
-  if (await computePlans()) go(2);
+// 区間を押したら、地図をその区間に寄せる
+function focusGroup(i) {
+  if (S.step !== 1) return;
+  S.focus = i;
+  $("v-risk").querySelectorAll(".sec").forEach((b) => b.classList.toggle("sel", +b.dataset.i === i));
+  const g = S.groups[i], pts = [];
+  S.geo.legs.forEach((l) => {
+    if (l.tr === "0") return;
+    const a = Math.max(0, g.aOff - l.off), b = Math.min(l.shape.len, g.bOff - l.off);
+    if (b > a) pts.push(...slice(l.shape.pts, l.shape.cum, a, b));
+  });
+  if (window.innerWidth <= 900) document.querySelector(".mapwrap").scrollIntoView({ behavior: "smooth", block: "start" });
+  drawMap();
+  if (pts.length) fitPoints(pts);
 }
 function riskSummary() {
   const head = `<span class="ic ic-weather-pouring"></span><b>今の雨</b>`;
@@ -224,14 +260,18 @@ async function checkRisk() {
   drawMap();
 }
 
-// 止まったときの計画
+// 止まる見込みの区間をすべて避ける運び方
+let planJob = 0;
+const addKm = (list) => list.reduce((o, km) => { for (const [k, v] of Object.entries(km)) o[k] = (o[k] || 0) + v; return o; }, {});
 async function computePlans() {
-  const t = S.trip;
-  const res = await buildPlans(t, S.geo, S.cut);
-  if (S.trip !== t) return false;
+  const job = ++planJob, t = S.trip;
+  const stops = S.stops.map((i) => ({ aOff: S.groups[i].aOff, bOff: S.groups[i].bOff, pt: grpPoint(S.groups[i]) }));
+  const res = await buildPlans(t, S.geo, stops);
+  if (job !== planJob || S.trip !== t) return false;
   S.res = res; S.planSel = 0;
-  S.res.plans.forEach((p) => Promise.all([floodOnLine(p.road.pts), doshaOnLine(p.road.pts)])
-    .then(([r, rd]) => { p.flood = r.km; p.dosha = rd.km; if (S.step === 2 && S.res === res) renderPlan(); }));
+  // 代わりのトラックの道の浸水想定・土砂災害警戒区域（地図画像を読むので後から出す）
+  res.plans.forEach((p) => Promise.all(p.trucks.map((h) => Promise.all([floodOnLine(h.road.pts), doshaOnLine(h.road.pts)])))
+    .then((rs) => { p.flood = addKm(rs.map((r) => r[0].km)); p.dosha = addKm(rs.map((r) => r[1].km)); if (S.step === 2 && S.res === res) renderPlan(); }));
   return true;
 }
 const PLAN_TXT = {
@@ -239,21 +279,24 @@ const PLAN_TXT = {
   B: { tag: "届け先までトラック", ic: "truck" },
   C: { tag: "最初からトラック", ic: "truck-fast" },
 };
-// 駅 ―トラック― 駅 ―列車― 駅 の並び
+// 駅 ―トラック― 駅 ―列車― 駅 … の並び（予定の列車で手前の駅まで行く所は省く）
 function planRoute(p) {
   const pt = (c) => `<span class="pt">${esc(shortName(c))}</span>`;
   const seg = (ic, cls, txt) => `<span class="seg ${cls}"><span class="ic ic-${ic}"></span>${txt}</span>`;
-  const dest = S.trip.L[S.trip.L.length - 1][2];
-  let h = pt(p.X) + seg("truck", "t", `${Math.round(p.road.km)}km・${fmtDur(p.drive.drive)}`) + pt(p.Y);
-  if (p.kind === "A" && p.rail2) h += seg("train-car-container", "r", `${fmtHM(p.o2)} 発`) + pt(dest);
-  return h;
+  const hs = p.hops.filter((h) => !h.orig);
+  return pt(hs[0].from) + hs.map((h) => (h.type === "truck"
+    ? seg("truck", "t", `${Math.round(h.road.km)}km・${fmtDur(h.drive.drive)}`)
+    : seg("train-car-container", "r", `${fmtHM(h.dep)} 発`)) + pt(h.to)).join("");
 }
 function planChips(p) {
   const c = [];
-  const pc = Math.round(p.road.prio * 100);
+  const pc = Math.round(p.prio * 100);
   c.push(`<span class="chip ${pc >= 95 ? "ok" : "none"}" title="緊急輸送道路・重要物流道路を通る割合">緊急輸送道路 ${pc}%</span>`);
-  if (p.drive.rests) c.push(`<span class="chip none">休息 ${p.drive.rests} 回</span>`);
-  p.road.ferries.forEach(([nm]) => c.push(`<span class="chip none">${esc(nm)} フェリー</span>`));
+  const swaps = p.hops.length - 1 + (p.hops[0].type === "truck" && p.kind !== "C" ? 1 : 0);
+  if (swaps > 0) c.push(`<span class="chip none" title="列車とトラックのあいだの積み替え（1 回 ${ASSUME.transship} 分）">積み替え ${swaps} 回</span>`);
+  const rests = p.trucks.reduce((x, h) => x + h.drive.rests, 0);
+  if (rests) c.push(`<span class="chip none">休息 ${rests} 回</span>`);
+  p.trucks.flatMap((h) => h.road.ferries).forEach(([nm]) => c.push(`<span class="chip none">${esc(nm)} フェリー</span>`));
   if (!p.flood) c.push(`<span class="chip none">浸水・土砂を確認中…</span>`);
   else {
     const k3 = p.flood[3] || 0, kf = k3 + (p.flood[2] || 0), kd = (p.dosha[1] || 0) + (p.dosha[2] || 0);
@@ -265,21 +308,20 @@ function planChips(p) {
 }
 function renderPlan() {
   show("v-plan");
-  if (!S.res) { $("v-plan").innerHTML = ""; return; }
+  const head = `${rainHead(`<span class="d">${S.stops.length} 区間を避けると</span>`)}
+    <div class="avoid">${S.stops.map((i) => `<span class="chip f3"><span class="ic ic-alert-outline"></span>${esc(S.groups[i].label)}</span>`).join("")}</div>
+    <div class="base"><span class="ic ic-train-car-container"></span>普段<b>${fmtT(S.trip.h)}</b>着</div>`;
+  if (!S.res) { $("v-plan").innerHTML = `${head}<p class="empty">計算しています…</p>`; return; }
   const plans = S.res.plans;
-  $("v-plan").innerHTML = `
-    <div class="cut"><span class="ic ic-alert-outline"></span><b>${esc(placeLabel(S.cut.leg, S.cut.km))}</b>で止まったら</div>
-    <div class="base"><span class="ic ic-train-car-container"></span>普段<b>${fmtT(S.trip.h)}</b>着</div>
+  $("v-plan").innerHTML = `${head}
     ${plans.map((p, i) => `
       <button class="plan ${S.planSel === i ? "sel" : ""}" data-i="${i}">
         <span class="plan-h"><span class="ic ic-${PLAN_TXT[p.kind].ic}"></span>${PLAN_TXT[p.kind].tag}</span>
         <span class="sum-t">${fmtT(p.hand)}<small>着</small>${delayBadge(p.delay)}</span>
         <span class="route">${planRoute(p)}</span>
         <span class="chips">${planChips(p)}</span>
-      </button>`).join("")}
-    <button class="next alt" id="back-risk">止まる場所を選び直す</button>`;
+      </button>`).join("")}`;
   $("v-plan").querySelectorAll(".plan").forEach((b) => b.onclick = () => { S.planSel = +b.dataset.i; renderPlan(); drawMap(); legend(); fitPlan(); });
-  $("back-risk").onclick = () => go(1);
 }
 
 // ------------------------------------------------------------------ 地図
@@ -352,7 +394,8 @@ async function initMap() {
   map.addSource("flood-tiles", { type: "raster", tiles: [FLOOD_TILE], tileSize: 256, maxzoom: 17, attribution: "洪水浸水想定区域: ハザードマップポータルサイト" });
   map.addLayer({ id: "flood-tiles", type: "raster", source: "flood-tiles", paint: { "raster-opacity": 0.6 }, layout: { visibility: $("ly-flood").checked ? "visible" : "none" } });
   DOSHA_TILES.forEach((url, i) => {
-    map.addSource(`dosha-${i}`, { type: "raster", tiles: [url], tileSize: 256, maxzoom: 15, attribution: i ? undefined : "土砂災害警戒区域: ハザードマップポータルサイト" });
+    // 出典は 1 つ目にだけ付ける（attribution に undefined を渡すと MapLibre が受け付けず、層ごと出ない）
+    map.addSource(`dosha-${i}`, Object.assign({ type: "raster", tiles: [url], tileSize: 256, maxzoom: 15 }, i ? {} : { attribution: "土砂災害警戒区域: ハザードマップポータルサイト" }));
     // 引いたときの画像は区域が塊になって浸水の色と紛らわしいので、寄せたときだけ出す
     map.addLayer({ id: `dosha-${i}`, type: "raster", source: `dosha-${i}`, minzoom: 8, paint: { "raster-opacity": 0.7 }, layout: { visibility: $("ly-dosha").checked ? "visible" : "none" } });
   });
@@ -385,34 +428,23 @@ async function initMap() {
     layout: { "icon-image": ["get", "icon"], "icon-anchor": ["case", ["in", "pin", ["get", "icon"]], "bottom", "center"], "icon-allow-overlap": true, "text-field": ["get", "label"], "text-font": FONT, "text-size": 12, "text-offset": [0, 0.9], "text-anchor": "top", "text-optional": true },
     paint: { "text-color": "#1f2933", "text-halo-color": "#fff", "text-halo-width": 2 } });
 
-  // 止まるかもしれない場所の順位（上位 5 つ）
+  // 雨で止まりうる区間の番号（選んだ天気で止まる見込みの区間は色、走れる見込みの区間は灰色）
   map.addLayer({ id: "ranks", type: "circle", source: "ranks",
-    paint: { "circle-radius": 11, "circle-color": ["match", ["get", "c"], 3, FCOL[3], 4, FCOL[4], FCOL[2]], "circle-stroke-color": "#fff", "circle-stroke-width": 2 } });
+    paint: { "circle-radius": 11, "circle-color": ["match", ["get", "c"], 3, FCOL[3], 4, FCOL[4], 0, OFF_COL, FCOL[2]], "circle-stroke-color": ["case", ["==", ["get", "sel"], 1], "#1f2933", "#fff"], "circle-stroke-width": ["case", ["==", ["get", "sel"], 1], 3, 2] } });
   map.addLayer({ id: "ranks-label", type: "symbol", source: "ranks",
     layout: { "text-field": ["to-string", ["get", "r"]], "text-font": ["Noto Sans Bold"], "text-size": 13, "text-allow-overlap": true },
     paint: { "text-color": "#fff" } });
-  map.on("click", "ranks", (e) => { if (S.step === 1 && e.features.length) { e.preventDefault(); pickGroup(e.features[0].properties.i); } });
-  map.on("mouseenter", "ranks", () => map.getCanvas().style.cursor = "pointer");
-  map.on("mouseleave", "ranks", () => map.getCanvas().style.cursor = "");
+  map.on("click", "ranks", (e) => { if (S.step === 1 && e.features.length) { e.preventDefault(); focusGroup(e.features[0].properties.i); } });
 
-  // 線を押して止める場所を選ぶ
-  map.on("click", "route", async (e) => {
-    if (!S.geo || S.step > 2 || e.defaultPrevented) return;
-    const c = nearestOnRoute([e.lngLat.lng, e.lngLat.lat]);
-    if (!c) return;
-    S.cut = c; if (await computePlans()) go(2);
-  });
-  map.on("mouseenter", "route", () => { if (S.geo && S.step <= 2) map.getCanvas().style.cursor = "pointer"; });
-  map.on("mouseleave", "route", () => map.getCanvas().style.cursor = "");
-
-  // 駅を押して、発・着の駅に選ぶ（結果を見ているあいだは、経路の線・順位の丸を押したら止める場所を選ぶほうを先にする）
+  // 駅を押して、発・着の駅に選ぶ（区間の番号の丸を押したときは、その区間に寄せるほうを先にする）
   map.on("click", (e) => {
     if (e.defaultPrevented) return;
-    if (S.geo && S.step <= 2 && map.queryRenderedFeatures(e.point, { layers: ["route", "ranks"] }).length) return;
     const cs = stationsAt(e.point);
     if (cs.length) stationPopup(cs[0], cs.slice(1, 6));
   });
-  map.on("mousemove", (e) => { if (!S.geo || S.step > 2) map.getCanvas().style.cursor = stationsAt(e.point).length ? "pointer" : ""; });
+  map.on("mousemove", (e) => {
+    map.getCanvas().style.cursor = stationsAt(e.point).length || map.queryRenderedFeatures(e.point, { layers: ["ranks"] }).length ? "pointer" : "";
+  });
 
   // 流れる点
   let dash = 0;
@@ -496,28 +528,10 @@ async function stationPopup(c, others = []) {
   el.querySelectorAll("[data-c]").forEach((b) => b.onclick = () => stationPopup(b.dataset.c, [c, ...others].filter((o) => o !== b.dataset.c)));
 }
 
-function nearestOnRoute(p) {
-  if (!S.geo) return null;
-  let best = null;
-  S.geo.legs.forEach((l, li) => {
-    if (l.tr === "0") return;
-    const { pts, cum } = l.shape;
-    for (let i = 0; i < pts.length; i++) {
-      const d = hav(pts[i], p);
-      if (!best || d < best.d) best = { d, leg: li, km: cum[i] };
-    }
-  });
-  if (!best || best.d > 30) return null;
-  const off = S.geo.legs[best.leg].off;
-  const grp = S.groups.findIndex((g) => g.leg === best.leg && off + best.km >= g.from - 1 && off + best.km <= g.to + 1);
-  return { leg: best.leg, km: best.km, grp: grp >= 0 ? grp : null };
-}
-
 function fitPlan() {
-  if (!S.res) return;
+  if (!S.res || !S.res.plans.length) return;
   const p = S.res.plans[S.planSel];
-  const leg = S.geo.legs[S.cut.leg];
-  fitPoints(p.road.pts.concat([pointAt(leg.shape.pts, leg.shape.cum, S.cut.km)]));
+  fitPoints(p.trucks.flatMap((h) => h.road.pts).concat(S.res.stops.map((s) => s.pt)));
 }
 // 広い画面では左に 2 つのペインが並ぶので、地図の見える所はその右側だけ
 function fitPad(wideV, narrowV) {
@@ -559,37 +573,32 @@ function drawResult(R, F, M, PR, PT, RK) {
       for (const [x, y] of l.shape.ds || []) F.push(line(slice(l.shape.pts, l.shape.cum, x, y), { c: 4 }));
       for (const [x, y, c] of l.shape.fl) if (c >= 2) F.push(line(slice(l.shape.pts, l.shape.cum, x, y), { c }));
     });
-    S.top.forEach((i, r) => {
-      const g = S.groups[i], l = S.geo.legs[g.cut.leg];
-      RK.push(point(pointAt(l.shape.pts, l.shape.cum, g.cut.km), { r: r + 1, i, c: grpClass(g) }));
+    S.listed.forEach((i, r) => {
+      const g = S.groups[i];
+      RK.push(point(grpPoint(g), { r: r + 1, i, c: S.stops.includes(i) ? grpClass(g) : 0, sel: S.focus === i ? 1 : 0 }));
     });
   }
-  if (S.cut) {
-    const l = S.geo.legs[S.cut.leg];
-    M.push(point(pointAt(l.shape.pts, l.shape.cum, S.cut.km), { icon: "cut", label: "ここで止まったら" }));
-  }
-  if (planMode) {
+  if (planMode && S.res.plans.length) {
     const p = S.res.plans[S.planSel];
-    // 緊急輸送道路・重要物流道路（とフェリー）は橙、指定のない道は灰色
-    for (const [a, b, t] of p.road.runs) if (b > a) PT.push(line(p.road.pts.slice(a, b + 1), { none: t === 0 ? 1 : 0 }));
-    if (p.kind !== "C") {
-      // 手前の駅まで列車
-      const X = DATA.byCode[S.res.X];
-      for (let i = 0; i <= S.cut.leg; i++) {
-        const l = S.geo.legs[i];
-        if (i < S.cut.leg) PR.push(line(l.shape.pts));
-        else {
-          const kX = (l.shape.near.find(([c]) => c === S.res.X) || [null, 0])[1];
-          if (kX > 0) PR.push(line(slice(l.shape.pts, l.shape.cum, 0, kX)));
-        }
+    S.res.stops.forEach((s) => M.push(point(s.pt, { icon: "cut" })));
+    p.hops.forEach((h, k) => {
+      if (h.type === "truck") {
+        // 緊急輸送道路・重要物流道路（とフェリー）は橙、指定のない道は灰色
+        for (const [a, b, t] of h.road.runs) if (b > a) PT.push(line(h.road.pts.slice(a, b + 1), { none: t === 0 ? 1 : 0 }));
+      } else if (h.orig) {
+        // 予定の列車で、最初の止まる区間の手前の駅まで
+        S.geo.legs.forEach((l) => {
+          const b = Math.min(l.shape.len, h.toOff - l.off);
+          if (b > 0.05) PR.push(line(b >= l.shape.len ? l.shape.pts : slice(l.shape.pts, l.shape.cum, 0, b)));
+        });
+      } else tripGeometry(h.trip).legs.forEach((l) => PR.push(line(l.shape.pts)));
+      // 列車とトラックの積み替え
+      const nx = p.hops[k + 1];
+      if (nx) {
+        const c = DATA.byCode[h.to];
+        M.push(point([c.lon, c.lat], { icon: "swap", label: `${shortName(h.to)}${nx.type === "truck" ? "で降ろす" : "で列車へ"}` }));
       }
-      M.push(point([X.lon, X.lat], { icon: "swap", label: `${shortName(S.res.X)}で降ろす` }));
-    }
-    if (p.kind === "A") {
-      const Y = DATA.byCode[p.Y];
-      M.push(point([Y.lon, Y.lat], { icon: "swap", label: `${shortName(p.Y)}で列車へ` }));
-      if (p.rail2) tripGeometry(p.rail2).legs.forEach((l) => PR.push(line(l.shape.pts)));
-    }
+    });
   }
 }
 
@@ -600,13 +609,16 @@ function legend() {
   const el = $("legend");
   const rows = [], narrow = window.innerWidth <= 900;
   if (S.geo && S.step >= 2 && S.res) {
-    rows.push(`<div><span class="ln" style="background:#0b7285"></span>列車　<span class="ln" style="background:#0b7285;opacity:.35"></span>普段の経路</div>`);
+    rows.push(`<div><span class="ln" style="background:#0b7285"></span>列車　<span class="ln" style="background:#0b7285;opacity:.35"></span>普段の経路　<span class="it"><span class="ic ic-alert-outline c-f3"></span>止まる見込み</span></div>`);
     rows.push(`<div>代わりのトラック<br><span class="it"><span class="ln dash"></span>緊急輸送道路・重要物流道路</span>　<span class="it"><span class="ln dash none"></span>指定なし</span></div>`);
   } else if (S.geo) {
     rows.push(`<div><span class="ln" style="background:#0b7285"></span>コンテナ列車の経路</div>`);
     if (S.trip.L.some((l) => l[1] === "0")) rows.push(`<div><span class="ln" style="background:#e8590c"></span>駅とのトラック便</div>`);
   }
-  if (S.geo && S.step === 1) rows.push(`<div><span class="it"><span class="ln" style="background:${FCOL[3]}"></span>浸水3m以上</span> <span class="it"><span class="ln" style="background:${FCOL[2]}"></span>浸水</span> <span class="it"><span class="ln" style="background:${FCOL[4]}"></span>土砂</span></div>`);
+  if (S.geo && S.step === 1) {
+    rows.push(`<div><span class="it"><span class="ln" style="background:${FCOL[3]}"></span>浸水3m以上</span> <span class="it"><span class="ln" style="background:${FCOL[2]}"></span>浸水</span> <span class="it"><span class="ln" style="background:${FCOL[4]}"></span>土砂</span></div>`);
+    if (S.listed.length) rows.push(`<div><span class="it"><span class="dot" style="background:${FCOL[3]}"></span>止まる見込み</span>　<span class="it"><span class="dot" style="background:${OFF_COL}"></span>走れる見込み</span></div>`);
+  }
 
   el.innerHTML = rows.join("");
 }
@@ -624,21 +636,29 @@ async function pick(s) {
   return list[k];
 }
 async function useSample(i) {
-  const s = SAMPLES[i];
-  await run(await pick(s), s.cutAt);
+  await run(await pick(SAMPLES[i]));
 }
 
 async function main() {
   await loadBase();
   optionsFrom();
-  const q = new URLSearchParams(location.search).get("sample");
+  const qs = new URLSearchParams(location.search), q = qs.get("sample");
+  // 天気（はじめは通常の雨の日）。確かめる用に ?rain=0〜2 でも選べる
+  if (/^[0-2]$/.test(qs.get("rain") || "")) $("rain").value = qs.get("rain");
+  S.rain = +$("rain").value; rainIcon();
+  $("rain").onchange = () => {
+    S.rain = +$("rain").value; rainIcon();
+    if (!S.trip) return;
+    applyRain();
+    go(S.step === 2 && !S.stops.length ? 1 : S.step, { scroll: false });
+  };
   if (q === null) await pick(DEFAULT);
   $("from").onchange = async () => { await optionsTo(); clearResult(); showPins(); };
   $("to").onchange = async () => { await optionsTrip(); clearResult(); showPins(); };
   $("go").onclick = async () => {
     const list = (await routesFrom($("from").value))[$("to").value] || [];
     const trip = list[+$("trip").value];
-    if (trip) run(trip, null);
+    if (trip) run(trip);
   };
   await initMap();
   if (q !== null) useSample(+q);  // 確かめる用（?sample=0 など。画面には出さない）

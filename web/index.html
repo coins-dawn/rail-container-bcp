@@ -20,6 +20,11 @@
       <label class="fld"><span class="sg s">S</span><span class="lb">発</span><select id="from" aria-label="発の駅"></select></label>
       <label class="fld"><span class="sg g">G</span><span class="lb">着</span><select id="to" aria-label="着の駅"></select></label>
       <label class="fld"><span class="ic ic-train-car-container c-rail"></span><span class="lb">列車</span><select id="trip" aria-label="列車"></select></label>
+      <label class="fld"><span class="ic ic-weather-rainy wx1" id="rain-ic"></span><span class="lb">天気</span><select id="rain" aria-label="天気">
+        <option value="0">晴れの日</option>
+        <option value="1" selected>通常の雨の日</option>
+        <option value="2">年に数回の大雨の日</option>
+      </select></label>
       <button type="submit" id="go" disabled><span class="ic ic-magnify"></span>検索</button>
     </form>
   </aside>
