@@ -496,12 +496,15 @@ async function initMap() {
   map.addLayer({ id: "net", type: "line", source: "net", paint: { "line-color": "#8aa4ab", "line-width": ["interpolate", ["linear"], ["zoom"], 4, 0.8, 9, 2], "line-opacity": 0.7 } });
 
   for (const id of ["route", "route-flood", "plan-rail", "plan-truck", "marks", "ranks"]) map.addSource(id, { type: "geojson", data: fc([]) });
+  // 経路の両脇に、3m 以上の浸水（進む向きの左・赤）と土砂（右・茶）の区間を別々の線で（白いふちつき）
+  const side = ["match", ["get", "k"], "f", -HAZ_OFF, HAZ_OFF];
+  map.addLayer({ id: "haz-case", type: "line", source: "route-flood", layout: { "line-cap": "butt", "line-join": "round" },
+    paint: { "line-color": "#fff", "line-width": 6.5, "line-offset": side } });
+  map.addLayer({ id: "haz", type: "line", source: "route-flood", layout: { "line-cap": "butt", "line-join": "round" },
+    paint: { "line-color": ["match", ["get", "k"], "f", FCOL[3], FCOL[4]], "line-width": 4, "line-offset": side } });
   map.addLayer({ id: "route-case", type: "line", source: "route", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#fff", "line-width": 8 } });
   map.addLayer({ id: "route", type: "line", source: "route", layout: { "line-cap": "round", "line-join": "round" },
     paint: { "line-color": ["case", ["==", ["get", "truck"], 1], "#e8590c", "#0b7285"], "line-width": 4.5, "line-opacity": ["case", ["==", ["get", "dim"], 1], 0.35, 1] } });
-  // 浸水・土砂の区間は、経路の線そのものの色を替える（少しだけ太く）。流れる点はその上に重ねる
-  map.addLayer({ id: "route-flood", type: "line", source: "route-flood", layout: { "line-cap": "butt", "line-join": "round" },
-    paint: { "line-color": ["match", ["get", "c"], 3, FCOL[3], 2, FCOL[2], 4, FCOL[4], FCOL[1]], "line-width": 6 } });
   // 進む向きに流れる白い点（animateFlow で動かす）。区間で切らない経路の線に描くので、点の並びは途切れない
   map.addLayer({ id: "route-flow", type: "line", source: "route", filter: ["!=", ["get", "dim"], 1], layout: { "line-cap": "butt", "line-join": "round" },
     paint: { "line-color": "#fff", "line-width": FLOW.rail.w, "line-opacity": 0.95, "line-dasharray": dashAt(FLOW.rail, 0), "line-dasharray-transition": { duration: 0, delay: 0 } } });
@@ -683,34 +686,33 @@ function drawMap() {
   map.getSource("marks").setData(fc(M));
   map.getSource("ranks").setData(fc(RK.reverse()));
 }
-// 線路の上の浸水（3m 以上 3・0.5〜3m 2）・土砂（4）の区間。地図を引いているときは、細かい切れ目をならして色を続ける:
-// 経路を、引くほど長います目（ズーム 10 で 0.5km＝画面で 8px ほど、1 段引くごとに 2 倍）に切り、ます目の中で想定のある長さが 15% 以上なら、
-// いちばん長い種類（同じなら 3m 以上の浸水 → 0.5〜3m → 土砂）の色にして、同じ色の続くます目をつなぐ。ズーム 11 からは元のまま
+// 線路の上の 3m 以上の浸水（k: "f"）と土砂（k: "d"）の区間を、それぞれ 1 本の線に（0.5〜3m の浸水は描かない）。
+// 地図を引いているときは、細かい切れ目をならして線を続ける: 経路を、引くほど長います目（ズーム 10 で 0.5km＝画面で 8px ほど、
+// 1 段引くごとに 2 倍）に切り、ます目の中でその想定のある長さが 15% 以上なら線を引き、続くます目をつなぐ。ズーム 11 からは元のまま
 const SMOOTH_RAW = 11;
+const HAZ_OFF = 6;  // 経路の中心から両脇の線までの距離（px）
 function smoothBand() { return map ? Math.max(4, Math.min(SMOOTH_RAW, Math.floor(map.getZoom()))) : SMOOTH_RAW; }
 function floodLines(band) {
   const out = [];
   S.geo.legs.forEach((l) => {
     if (l.tr === "0") return;
-    const runs = (l.shape.ds || []).map(([x, y]) => [x, y, 4]).concat(l.shape.fl.filter((r) => r[2] >= 2));
-    const piece = (a, b, c) => { if (b - a > 0.01) out.push(line(slice(l.shape.pts, l.shape.cum, a, b), { c })); };
-    if (band >= SMOOTH_RAW) { runs.forEach(([x, y, c]) => piece(x, y, c)); return; }
-    const w = 0.5 * 2 ** (10 - band), len = l.shape.len, n = Math.max(1, Math.ceil(len / w));
-    const got = { 3: new Float32Array(n), 2: new Float32Array(n), 4: new Float32Array(n) };
-    for (const [x, y, c] of runs) {
-      for (let k = Math.floor(x / w); k <= Math.min(n - 1, Math.floor(y / w)); k++) {
-        const o = Math.min(y, (k + 1) * w) - Math.max(x, k * w);
-        if (o > 0) got[c][k] += o;
+    const kinds = { f: l.shape.fl.filter((r) => r[2] === 3), d: l.shape.ds || [] };
+    for (const [k, runs] of Object.entries(kinds)) {
+      const piece = (a, b) => { if (b - a > 0.01) out.push(line(slice(l.shape.pts, l.shape.cum, a, b), { k })); };
+      if (band >= SMOOTH_RAW) { runs.forEach(([x, y]) => piece(x, y)); continue; }
+      const w = 0.5 * 2 ** (10 - band), len = l.shape.len, n = Math.max(1, Math.ceil(len / w)), got = new Float32Array(n);
+      for (const [x, y] of runs) {
+        for (let j = Math.floor(x / w); j <= Math.min(n - 1, Math.floor(y / w)); j++) {
+          const o = Math.min(y, (j + 1) * w) - Math.max(x, j * w);
+          if (o > 0) got[j] += o;
+        }
       }
-    }
-    let start = 0, cur = 0;
-    for (let k = 0; k <= n; k++) {
-      let c = 0;
-      if (k < n) {
-        const span = Math.min(len, (k + 1) * w) - k * w, tot = got[3][k] + got[2][k] + got[4][k];
-        if (tot >= 0.15 * span) c = [3, 2, 4].reduce((m, x) => (got[x][k] > got[m][k] ? x : m));
+      let start = -1;
+      for (let j = 0; j <= n; j++) {
+        const on = j < n && got[j] >= 0.15 * (Math.min(len, (j + 1) * w) - j * w);
+        if (on && start < 0) start = j;
+        if (!on && start >= 0) { piece(start * w, Math.min(len, j * w)); start = -1; }
       }
-      if (k === n || c !== cur) { if (cur) piece(start * w, Math.min(len, k * w), cur); start = k; cur = c; }
     }
   });
   return out;
@@ -764,7 +766,7 @@ function legend() {
     if (S.trip.L.some((l) => l[1] === "0")) rows.push(`<div><span class="ln" style="background:#e8590c"></span>駅とのトラック便</div>`);
   }
   if (S.geo && S.view === "detail") {
-    rows.push(`<div><span class="it"><span class="ln" style="background:${FCOL[3]}"></span>浸水3m以上</span> <span class="it"><span class="ln" style="background:${FCOL[2]}"></span>浸水</span> <span class="it"><span class="ln" style="background:${FCOL[4]}"></span>土砂</span>${S.stops.length ? `　<span class="it"><span class="dot" style="background:${FCOL[3]}"></span>リスク地点</span>` : ""}</div>`);
+    rows.push(`<div><span class="it"><span class="ln" style="background:${FCOL[3]}"></span>浸水3m以上</span> <span class="it"><span class="ln" style="background:${FCOL[4]}"></span>土砂</span>${S.stops.length ? `　<span class="it"><span class="dot" style="background:${FCOL[3]}"></span>リスク地点</span>` : ""}</div>`);
   }
   // 降雨シミュレーションの列車の色
   if (S.geo && S.view === "detail" && S.R) {
