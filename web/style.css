@@ -196,8 +196,8 @@ button:disabled .sg { opacity: .45; }
 .legend .zone .dot { margin: 0; }
 .legend .dot { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; border: 2px solid #fff; box-shadow: 0 0 0 1px #868e96; }
 .legend .sub { margin: 0; font-size: 11px; }
-.legend .sw { display: flex; flex-wrap: wrap; gap: 1px 8px; font-size: 11px; }
-.legend .sw .sw-t { font-weight: 700; color: #495057; }
+.legend .sw { display: flex; flex-wrap: wrap; gap: 1px 8px; font-size: 11px; padding-top: 6px; }
+.legend .sw .sw-t { font-weight: 700; color: #495057; flex-basis: 100%; }
 .legend .sw i { display: inline-block; width: 10px; height: 10px; margin-right: 3px; vertical-align: -1px; opacity: .75; border: 1px solid rgba(0,0,0,.12); }
 .legend .sw1 { font-size: 11px; white-space: nowrap; }
 .legend .it { white-space: nowrap; }

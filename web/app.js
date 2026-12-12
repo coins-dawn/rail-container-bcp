@@ -798,7 +798,8 @@ function legend() {
     if (S.trip.L.some((l) => l[1] === "0")) rows.push(`<div><span class="ln" style="background:#e8590c"></span>駅とのトラック便</div>`);
   }
   if (S.geo && S.view === "detail") {
-    rows.push(`<div><span class="it"><span class="ln" style="background:${FL3_COL}"></span>浸水3m以上</span> <span class="it"><span class="ln" style="background:${FCOL[4]}"></span>土砂</span>${S.stops.length ? `　<span class="it"><span class="zone"><span class="dot" style="background:${RISK_COL}"></span></span>リスク区間</span>` : ""}</div>`);
+    rows.push(`<div><span class="ln" style="background:${FL3_COL}"></span>浸水3m以上</div>`, `<div><span class="ln" style="background:${FCOL[4]}"></span>土砂</div>`);
+    if (S.stops.length) rows.push(`<div><span class="zone"><span class="dot" style="background:${RISK_COL}"></span></span>リスク区間</div>`);
   }
   const scale = (ttl, list) => `<div class="sw"><span class="sw-t">${ttl}（mm）</span>${list.slice().reverse().map(([v, c]) => `<span><i style="background:rgb(${c.join(",")})"></i>${v}</span>`).join("")}</div>`;
   if (S.R && $("ly-acc").checked) rows.push(scale("24時間雨量", ACC_COLORS));
