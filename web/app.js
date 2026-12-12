@@ -10,6 +10,9 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const CLS = { 1: "0.5m 未満", 2: "0.5〜3m", 3: "3m 以上" };
 const FCOL = { 1: "#e9c46a", 2: "#f4a261", 3: "#d62828", 4: "#8a5a2b" };  // 4: 土砂災害警戒区域（線路の上）
+// 色の役目: 赤は「止まる見込み」（リスク地点・止まる区間の列車・代替経路の印）だけ。3m 以上の浸水はハザードマップの浸水の色（ピンク〜紫）に寄せた赤紫、土砂は茶
+const RISK_COL = "#d62828";
+const FL3_COL = "#c2188b";
 const NONE_COL = "#6c757d";  // 代わりのトラックの、緊急輸送道路・重要物流道路でない所
 const TRAIN_COL = { dry: "#0b7285", wet: "#1c7ed6", stop: "#d62828" };  // 地図の列車: 雨なし・雨の中・止まる見込みの区間
 // 地図の文字。OpenFreeMap の文字のデータにある書体を指定する（既定の Open Sans は無く、英数字が出ない）
@@ -205,11 +208,9 @@ function groupSections(secs) {
   return out;
 }
 function grpPoint(g) { const l = S.geo.legs[g.cut.leg]; return pointAt(l.shape.pts, l.shape.cum, g.cut.km); }
-// 区間の色: 3m 以上の浸水が 0.5km 以上なら赤、土砂のほうが長ければ茶、それ以外は橙
-function grpClass(g) { return g.km3 >= 0.5 ? 3 : g.kd > g.km ? 4 : 2; }
 function grpChips(g) {
   const c = [];
-  if (g.km3 >= 0.1) c.push(`<span class="chip f3">浸水3m以上 ${g.km3.toFixed(1)}km</span>`);
+  if (g.km3 >= 0.1) c.push(`<span class="chip fl3">浸水3m以上 ${g.km3.toFixed(1)}km</span>`);
   else if (g.km >= 0.1) c.push(`<span class="chip f2">浸水 ${g.km.toFixed(1)}km</span>`);
   if (g.kd >= 0.1) c.push(`<span class="chip fd">土砂 ${g.kd.toFixed(1)}km</span>`);
   return c.join("");
@@ -236,7 +237,7 @@ function renderDetail() {
   const rows = S.stops.map((i, r) => {
     const g = S.groups[i], sel = S.focus === i;
     return `<button type="button" class="sec ${sel ? "sel" : ""}" data-i="${i}" role="radio" aria-checked="${sel}">
-        <span class="rank f${grpClass(g) === 4 ? "d" : grpClass(g)}">${r + 1}</span>
+        <span class="rank f3">${r + 1}</span>
         <span class="sec-b"><span class="ttl">${esc(g.label)}</span>
           <span class="chips">${grpChips(g)}</span>
           <span class="chips"><span class="d">${scenDate(S.scen, g.tA)} 通過</span>${rainChip(g.rain, g.byHour)}${accChip(g.acc, g.byAcc)}</span></span>
@@ -313,7 +314,7 @@ function renderSim() {
   };
   const ranks = S.stops.map((i, r) => {
     const g = S.groups[i];
-    return `<b class="rk f${grpClass(g) === 4 ? "d" : grpClass(g)}" style="left:${pct(timeOnLeg(S.geo.legs[g.cut.leg], g.cut.km)).toFixed(2)}%" title="${esc(g.label)}">${r + 1}</b>`;
+    return `<b class="rk" style="left:${pct(timeOnLeg(S.geo.legs[g.cut.leg], g.cut.km)).toFixed(2)}%" title="${esc(g.label)}">${r + 1}</b>`;
   }).join("");
   $("trk-marks").innerHTML = bars("f") + bars("d") + ranks;
   drawSim();
@@ -404,7 +405,7 @@ function planChips(p) {
   if (!p.flood) c.push(`<span class="chip none">浸水・土砂を確認中…</span>`);
   else {
     const k3 = p.flood[3] || 0, kf = k3 + (p.flood[2] || 0), kd = (p.dosha[1] || 0) + (p.dosha[2] || 0);
-    if (kf >= 0.1) c.push(`<span class="chip f${k3 >= 0.1 ? 3 : 2}" title="0.5m 以上の浸水想定（うち 3m 以上 ${k3.toFixed(1)}km）">浸水 ${kf.toFixed(1)}km</span>`);
+    if (kf >= 0.1) c.push(`<span class="chip ${k3 >= 0.1 ? "fl3" : "f2"}" title="0.5m 以上の浸水想定（うち 3m 以上 ${k3.toFixed(1)}km）">浸水 ${kf.toFixed(1)}km</span>`);
     if (kd >= 0.1) c.push(`<span class="chip fd" title="土砂災害警戒区域">土砂 ${kd.toFixed(1)}km</span>`);
     if (kf < 0.1 && kd < 0.1) c.push(`<span class="chip ok">浸水・土砂なし</span>`);
   }
@@ -520,7 +521,7 @@ async function initMap() {
   map.addLayer({ id: "haz-case", type: "line", source: "route-flood", layout: { "line-cap": "butt", "line-join": "round" },
     paint: { "line-color": "#fff", "line-width": 6.5, "line-offset": side } });
   map.addLayer({ id: "haz", type: "line", source: "route-flood", layout: { "line-cap": "butt", "line-join": "round" },
-    paint: { "line-color": ["match", ["get", "k"], "f", FCOL[3], FCOL[4]], "line-width": 4, "line-offset": side } });
+    paint: { "line-color": ["match", ["get", "k"], "f", FL3_COL, FCOL[4]], "line-width": 4, "line-offset": side } });
   map.addLayer({ id: "route-case", type: "line", source: "route", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#fff", "line-width": 8 } });
   map.addLayer({ id: "route", type: "line", source: "route", layout: { "line-cap": "round", "line-join": "round" },
     paint: { "line-color": ["case", ["==", ["get", "truck"], 1], "#e8590c", "#0b7285"], "line-width": 4.5, "line-opacity": ["case", ["==", ["get", "dim"], 1], 0.35, 1] } });
@@ -548,7 +549,7 @@ async function initMap() {
 
   // リスク地点の番号（押すと選ぶ）
   map.addLayer({ id: "ranks", type: "circle", source: "ranks",
-    paint: { "circle-radius": 11, "circle-color": ["match", ["get", "c"], 3, FCOL[3], 4, FCOL[4], FCOL[2]], "circle-stroke-color": ["case", ["==", ["get", "sel"], 1], "#1f2933", "#fff"], "circle-stroke-width": ["case", ["==", ["get", "sel"], 1], 3, 2] } });
+    paint: { "circle-radius": 11, "circle-color": RISK_COL, "circle-stroke-color": ["case", ["==", ["get", "sel"], 1], "#1f2933", "#fff"], "circle-stroke-width": ["case", ["==", ["get", "sel"], 1], 3, 2] } });
   map.addLayer({ id: "ranks-label", type: "symbol", source: "ranks",
     layout: { "text-field": ["to-string", ["get", "r"]], "text-font": ["Noto Sans Bold"], "text-size": 13, "text-allow-overlap": true },
     paint: { "text-color": "#fff" } });
@@ -744,7 +745,7 @@ function drawResult(R, F, M, PR, PT, RK) {
     F.push(...floodLines(S.floodBand));
     S.stops.forEach((i, r) => {
       const g = S.groups[i];
-      RK.push(point(grpPoint(g), { r: r + 1, i, c: grpClass(g), sel: S.focus === i ? 1 : 0 }));
+      RK.push(point(grpPoint(g), { r: r + 1, i, sel: S.focus === i ? 1 : 0 }));
     });
   }
   if (planMode && S.res.plans.length) {
@@ -785,7 +786,7 @@ function legend() {
     if (S.trip.L.some((l) => l[1] === "0")) rows.push(`<div><span class="ln" style="background:#e8590c"></span>駅とのトラック便</div>`);
   }
   if (S.geo && S.view === "detail") {
-    rows.push(`<div><span class="it"><span class="ln" style="background:${FCOL[3]}"></span>浸水3m以上</span> <span class="it"><span class="ln" style="background:${FCOL[4]}"></span>土砂</span>${S.stops.length ? `　<span class="it"><span class="dot" style="background:${FCOL[3]}"></span>リスク地点</span>` : ""}</div>`);
+    rows.push(`<div><span class="it"><span class="ln" style="background:${FL3_COL}"></span>浸水3m以上</span> <span class="it"><span class="ln" style="background:${FCOL[4]}"></span>土砂</span>${S.stops.length ? `　<span class="it"><span class="dot" style="background:${RISK_COL}"></span>リスク地点</span>` : ""}</div>`);
   }
   // 降雨シミュレーションの列車の色
   if (S.geo && S.view === "detail" && S.R) {
