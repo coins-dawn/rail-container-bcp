@@ -502,13 +502,17 @@ async function initMap() {
   map.addLayer({ id: "route-case", type: "line", source: "route", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#fff", "line-width": 8 } });
   map.addLayer({ id: "route", type: "line", source: "route", layout: { "line-cap": "round", "line-join": "round" },
     paint: { "line-color": ["case", ["==", ["get", "truck"], 1], "#e8590c", "#0b7285"], "line-width": 4.5, "line-opacity": ["case", ["==", ["get", "dim"], 1], 0.35, 1] } });
-  map.addLayer({ id: "route-flow", type: "line", source: "route", filter: ["!=", ["get", "dim"], 1], layout: { "line-cap": "butt" }, paint: { "line-color": "#fff", "line-width": 1.6, "line-dasharray": [0.5, 3] } });
+  // 進む向きに流れる白い点（animateFlow で動かす）
+  map.addLayer({ id: "route-flow", type: "line", source: "route", filter: ["!=", ["get", "dim"], 1], layout: { "line-cap": "butt", "line-join": "round" },
+    paint: { "line-color": "#fff", "line-width": FLOW.rail.w, "line-opacity": 0.95, "line-dasharray": dashAt(FLOW.rail, 0), "line-dasharray-transition": { duration: 0, delay: 0 } } });
   map.addLayer({ id: "route-flood", type: "line", source: "route-flood", layout: { "line-cap": "round" },
     paint: { "line-color": ["match", ["get", "c"], 3, FCOL[3], 2, FCOL[2], 4, FCOL[4], FCOL[1]], "line-width": ["match", ["get", "c"], 3, 9, 2, 8, 4, 8, 6] } });
   map.addLayer({ id: "plan-rail", type: "line", source: "plan-rail", layout: { "line-cap": "round" }, paint: { "line-color": "#0b7285", "line-width": 4.5 } });
+  map.addLayer({ id: "plan-rail-flow", type: "line", source: "plan-rail", layout: { "line-cap": "butt", "line-join": "round" },
+    paint: { "line-color": "#fff", "line-width": FLOW.rail.w, "line-opacity": 0.95, "line-dasharray": dashAt(FLOW.rail, 0), "line-dasharray-transition": { duration: 0, delay: 0 } } });
   map.addLayer({ id: "plan-truck-case", type: "line", source: "plan-truck", layout: { "line-cap": "round" }, paint: { "line-color": "#fff", "line-width": 7 } });
   map.addLayer({ id: "plan-truck", type: "line", source: "plan-truck", layout: { "line-cap": "round" },
-    paint: { "line-color": ["case", ["==", ["get", "none"], 1], NONE_COL, "#e8590c"], "line-width": 4, "line-dasharray": [2, 1.2] } });
+    paint: { "line-color": ["case", ["==", ["get", "none"], 1], NONE_COL, "#e8590c"], "line-width": FLOW.truck.w, "line-dasharray": dashAt(FLOW.truck, 0), "line-dasharray-transition": { duration: 0, delay: 0 } } });
 
   map.addSource("stations", { type: "geojson", data: fc(DATA.stations.map((s) => point([s.lon, s.lat], { n: shortName(s.c), k: s.k, c: s.c }))) });
   map.addLayer({ id: "stations", type: "circle", source: "stations",
@@ -542,10 +546,37 @@ async function initMap() {
     map.getCanvas().style.cursor = stationsAt(e.point).length || map.queryRenderedFeatures(e.point, { layers: ["ranks"] }).length ? "pointer" : "";
   });
 
-  // 流れる点
-  let dash = 0;
-  setInterval(() => { dash = (dash + 1) % 14; if (map.getLayer("route-flow")) map.setPaintProperty("route-flow", "line-dasharray", [0.5 + dash * 0, 3]); }, 1000);
+  animateFlow();
   layerToggles();
+}
+
+// 経路の向き: 線の上の破線を、進む向き（線の始めから終わりへ）に少しずつずらして流す。
+// 列車は青い線の上に白い点、代わりのトラックは破線そのものを流す。長さは線の幅が単位（d: 線、g: すきま、w: 線の幅 px）
+const FLOW = { rail: { d: 2, g: 7, w: 2 }, truck: { d: 2, g: 1.25, w: 4 } };
+const FLOW_PX_S = 30;  // 流れる速さ（画面の px／秒）
+// 破線を o（線の幅が単位）だけ先へずらした line-dasharray
+function dashAt({ d, g }, o) {
+  const P = d + g;
+  o = ((o % P) + P) % P;
+  return o + d <= P ? [0, o, d, P - o - d] : [o + d - P, P - d, P - o, 0];
+}
+function animateFlow() {
+  const layers = [["route-flow", FLOW.rail, () => !!S.geo], ["plan-rail-flow", FLOW.rail, () => S.view === "plan" && !!S.res], ["plan-truck", FLOW.truck, () => S.view === "plan" && !!S.res]];
+  let last = -1;
+  const tick = (now) => {
+    // 1px 動くごとに描き直す（ずらし方は 1 周ぶんしかないので、地図の破線の画像も増えない）
+    const px = Math.floor(now / 1000 * FLOW_PX_S);
+    if (px !== last) {
+      last = px;
+      for (const [id, f, on] of layers) {
+        if (!on() || !map.getLayer(id)) continue;
+        const P = Math.round((f.d + f.g) * f.w);
+        map.setPaintProperty(id, "line-dasharray", dashAt(f, (px % P) / f.w));
+      }
+    }
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
 }
 
 // 「表示」の項目の横に、面の色の見本
