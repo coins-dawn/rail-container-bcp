@@ -289,11 +289,33 @@ function renderSim() {
     stops.push(`${(useAcc ? accCss(acc) : rainCss(mm)) || "#e3e8eb"} ${a.toFixed(2)}% ${b.toFixed(2)}%`);
   });
   $("trk-bg").style.background = `linear-gradient(90deg, ${stops.join(", ")})`;
-  // 止まる見込みの区間を通る時間に、赤い印
-  $("trk-marks").innerHTML = S.stops.map((i) => {
-    const g = S.groups[i], a = (g.tA - t.o) / span * 100, b = (g.tB - t.o) / span * 100;
-    return `<i style="left:${a.toFixed(2)}%;width:${Math.max(0.8, b - a).toFixed(2)}%" title="${esc(g.label)}"></i>`;
+  // 地図の経路線と同じく、帯の上（進む向きの左）に 3m 以上の浸水、下（右）に土砂の区間を通る時間を線で。
+  // 地図を引いたときと同じくならす: 帯を 6px ごとのます目に切り、ます目の中でその想定を通る時間が 15% 以上なら線を引いてつなぐ。
+  // リスク地点は地図と同じ番号の丸を、その地点を通る時刻に
+  const pct = (tt) => (tt - t.o) / span * 100;
+  const bars = (kind) => {
+    const n = Math.max(60, Math.round(($("trk-bg").clientWidth || 600) / 6)), w = 100 / n, got = new Float32Array(n);
+    S.geo.legs.forEach((l) => {
+      if (l.tr === "0") return;
+      const runs = kind === "f" ? l.shape.fl.filter((r) => r[2] === 3) : l.shape.ds || [];
+      for (const [x, y] of runs) {
+        const a = pct(timeOnLeg(l, x)), b = pct(timeOnLeg(l, y));
+        for (let j = Math.max(0, Math.floor(a / w)); j <= Math.min(n - 1, Math.floor(b / w)); j++) got[j] += Math.max(0, Math.min(b, (j + 1) * w) - Math.max(a, j * w));
+      }
+    });
+    let html = "", start = -1;
+    for (let j = 0; j <= n; j++) {
+      const on = j < n && got[j] >= 0.15 * w;
+      if (on && start < 0) start = j;
+      if (!on && start >= 0) { html += `<i class="${kind}" style="left:${(start * w).toFixed(2)}%;width:${((j - start) * w).toFixed(2)}%"></i>`; start = -1; }
+    }
+    return html;
+  };
+  const ranks = S.stops.map((i, r) => {
+    const g = S.groups[i];
+    return `<b class="rk f${grpClass(g) === 4 ? "d" : grpClass(g)}" style="left:${pct(timeOnLeg(S.geo.legs[g.cut.leg], g.cut.km)).toFixed(2)}%" title="${esc(g.label)}">${r + 1}</b>`;
   }).join("");
+  $("trk-marks").innerHTML = bars("f") + bars("d") + ranks;
   drawSim();
 }
 // 時刻 t に列車がいる所・浴びている雨・止まる見込みの区間の中か
@@ -312,9 +334,6 @@ function drawSim() {
     return;
   }
   const st = trainState(S.t);
-  $("sim-time").textContent = scenDate(S.scen, S.t);
-  $("sim-where").textContent = st.where;
-  $("sim-rain").innerHTML = (st.stop ? `<span class="chip f3">止まる見込みの区間</span>` : "") + rainChip(st.mm) + accChip(st.acc);
   // 代替経路を見ているあいだは、予定の列車は出さない
   map.getSource("train").setData(fc(S.view === "detail" ? [point(st.pt, { icon: `train-${st.state}` })] : []));
   // 地図の雨: 24 時間雨量（acc）と 1 時間雨量（rain）。出していない層は描かない
