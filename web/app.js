@@ -160,20 +160,20 @@ function scenIcon() {
 // 遅れ・早まりの短い書き方（+6時間19分 / −1時間 / ±0）
 function fmtDelayS(min) { return Math.abs(min) < 1 ? "±0" : (min < 0 ? "−" : "+") + fmtDur(Math.abs(min)); }
 function delayBadge(min) { return `<span class="delay ${min > 0 ? "late" : "early"}">${fmtDelayS(min)}</span>`; }
-// 駅ごとの時刻と、そのあいだの列車・トラック便（乗換案内の形）
+// 駅ごとの時刻と、そのあいだの列車・トラック便（乗換案内の形）。幅に余裕があるので駅名は略さない
 function legRows(trip) {
   const L = trip.L, out = [];
   const st = (t, ic, name, sub) => out.push(`<li class="st"><span class="tm">${t != null ? fmtT(t) : "—"}</span><span class="ic ic-${ic} c-rail"></span><span><b>${esc(name)}</b>${sub ? ` <span class="d">${sub}</span>` : ""}</span></li>`);
   const lg = (tr) => out.push(`<li class="lg"><span></span><span class="ic ic-${tr === "0" ? "truck c-truck" : "train-car-container c-rail"}"></span><span class="d">${tr === "0" ? "トラック便" : `${esc(tr)} 列車`}</span></li>`);
-  st(trip.o, "warehouse", shortName(L[0][0]), "発");
+  st(trip.o, "warehouse", sName(L[0][0]), "発");
   L.forEach(([a, tr, , dep], i) => {
     if (i > 0) {
       const prev = L[i - 1][4], wait = dep != null && prev != null ? dep - prev : null;
-      st(prev ?? dep, "transit-transfer", shortName(a), wait != null && wait > 0 ? `乗継 ${fmtDur(wait)}` : "");
+      st(prev ?? dep, "transit-transfer", sName(a), wait != null && wait > 0 ? `乗継 ${fmtDur(wait)}` : "");
     }
     lg(tr);
   });
-  st(trip.h, "flag-checkered", shortName(L[L.length - 1][2]), "着");
+  st(trip.h, "flag-checkered", sName(L[L.length - 1][2]), "着");
   return `<ul class="steps">${out.join("")}</ul>`;
 }
 
@@ -247,8 +247,6 @@ function renderDetail() {
   $("v-detail").innerHTML = `
     <h3 class="blk-h">通常の経路</h3>
     <div class="sum rail">
-      <div class="sum-h"><span class="ic ic-train-car-container"></span>鉄道コンテナ</div>
-      <div class="sum-t">${fmtT(t.h)}<small>着</small></div>
       <div class="meta"><span>${fmtDur(t.h - t.o)}</span><span>${Math.round(S.geo.len)}km</span><span>${n > 1 ? `乗継 ${n - 1} 回` : "直通"}</span></div>
       ${legRows(t)}
     </div>
