@@ -161,9 +161,14 @@ function scenIcon() {
 function fmtDelayS(min) { return Math.abs(min) < 1 ? "±0" : (min < 0 ? "−" : "+") + fmtDur(Math.abs(min)); }
 function delayBadge(min) { return `<span class="delay ${min > 0 ? "late" : "early"}">${fmtDelayS(min)}</span>`; }
 // 駅ごとの時刻と、そのあいだの列車・トラック便（乗換案内の形）。幅に余裕があるので駅名は略さない
+// カードの時刻の短い書き方: 当日は時刻だけ、翌日は「翌 13:02」、翌々日は「翌々 13:02」、その先は「3日後 13:02」
+function fmtTS(min) {
+  const d = Math.floor(Math.round(min) / 1440);
+  return (d === 0 ? "" : d === 1 ? "翌 " : d === 2 ? "翌々 " : `${d}日後 `) + fmtHM(min);
+}
 function legRows(trip) {
   const L = trip.L, out = [];
-  const st = (t, ic, name, sub) => out.push(`<li class="st"><span class="tm">${t != null ? fmtT(t) : "—"}</span><span class="ic ic-${ic} c-rail"></span><span><b>${esc(name)}</b>${sub ? ` <span class="d">${sub}</span>` : ""}</span></li>`);
+  const st = (t, ic, name, sub) => out.push(`<li class="st"><span class="tm">${t != null ? fmtTS(t) : "—"}</span><span class="ic ic-${ic} c-rail"></span><span><b>${esc(name)}</b>${sub ? ` <span class="d">${sub}</span>` : ""}</span></li>`);
   const lg = (tr) => out.push(`<li class="lg"><span></span><span class="ic ic-${tr === "0" ? "truck c-truck" : "train-car-container c-rail"}"></span><span class="d">${tr === "0" ? "トラック便" : `${esc(tr)} 列車`}</span></li>`);
   st(trip.o, "warehouse", sName(L[0][0]), "発");
   L.forEach(([a, tr, , dep], i) => {
@@ -209,11 +214,6 @@ function grpChips(g) {
   if (g.kd >= 0.1) c.push(`<span class="chip fd">土砂 ${g.kd.toFixed(1)}km</span>`);
   return c.join("");
 }
-// 雨のシナリオの見出し（リスク地点）
-function rainHead(tail) {
-  const c = SCEN[S.scen];
-  return `<div class="wx-h"><span class="ic ic-${c.ic} wx${S.scen + 1}"></span><b>${c.name}</b>${tail}</div>`;
-}
 // 1 時間の雨の札（気象庁の色）
 // over: 区間の基準を超えた値（赤い枠で目立たせる）
 function rainChip(mm, over = false) {
@@ -251,10 +251,9 @@ function renderDetail() {
       ${legRows(t)}
     </div>
     <h3 class="blk-h risk">浸水・土砂崩れリスク地点</h3>
-    ${rainHead(k ? `<span class="chip f3">${k} 地点</span>` : `<span class="chip ok">なし</span>`)}
     ${k ? `<div id="sec-list" role="radiogroup">${rows}</div>
       <button type="button" class="next stick" id="to-plan" ${S.focus == null ? "disabled" : ""}>代替経路を見る<span class="ic ic-chevron-right"></span></button>`
-      : `<div class="okline"><span class="ic ic-train-car-container"></span>普段どおり鉄道で</div>`}`;
+      : `<div class="okline"><span class="ic ic-train-car-container"></span>なし・普段どおり鉄道で</div>`}`;
   $("v-detail").querySelectorAll(".sec").forEach((b) => b.onclick = () => focusGroup(+b.dataset.i));
   if (k) $("to-plan").onclick = () => { stopPlay(); go("plan"); };
 }
