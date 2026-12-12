@@ -800,10 +800,6 @@ function legend() {
   if (S.geo && S.view === "detail") {
     rows.push(`<div><span class="it"><span class="ln" style="background:${FL3_COL}"></span>浸水3m以上</span> <span class="it"><span class="ln" style="background:${FCOL[4]}"></span>土砂</span>${S.stops.length ? `　<span class="it"><span class="zone"><span class="dot" style="background:${RISK_COL}"></span></span>リスク区間</span>` : ""}</div>`);
   }
-  // 降雨シミュレーションの列車の色
-  if (S.geo && S.view === "detail" && S.R) {
-    rows.push(`<div><span class="ic ic-train-car-container" style="color:${TRAIN_COL.dry}"></span>雨なし　<span class="ic ic-train-car-container" style="color:${TRAIN_COL.wet}"></span>雨の中　<span class="it"><span class="ic ic-train-car-container" style="color:${TRAIN_COL.stop}"></span>止まる区間</span></div>`);
-  }
   const scale = (ttl, list) => `<div class="sw"><span class="sw-t">${ttl}</span>${list.slice().reverse().map(([v, c]) => `<span><i style="background:rgb(${c.join(",")})"></i>${v}</span>`).join("")}<span>mm</span></div>`;
   if (S.R && $("ly-acc").checked) rows.push(scale("24時間雨量", ACC_COLORS));
   if (S.R && $("ly-rain").checked) rows.push(scale("1時間雨量", RAIN_COLORS));

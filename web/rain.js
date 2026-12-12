@@ -97,7 +97,7 @@ function drawRainFrame(R, scen, tMin, kind) {
   if (K.canvas.width !== m.w * UP || K.canvas.height !== m.h * UP) { K.canvas.width = m.w * UP; K.canvas.height = m.h * UP; }
   if (!frameCache.has(key)) {
     if (frameCache.size > 160) frameCache.delete(frameCache.keys().next().value);
-    frameCache.set(key, gridImage(R, kind === "acc" ? accGrid(R, h) : hourGrid(R, h), K.colors()));
+    frameCache.set(key, kind === "acc" ? gridImage(R, blurGrid(accGrid(R, h), m.w, m.h), K.colors(), true) : gridImage(R, hourGrid(R, h), K.colors()));
   }
   K.canvas.getContext("2d").putImageData(frameCache.get(key), 0, 0);
   K.shown = key;
@@ -118,20 +118,39 @@ function accGrid(R, h) {
   for (let x = h - ACC_H + 1; x <= h; x++) hourGrid(R, x, g);
   return g;
 }
-// マス目を UP 倍に細かくして（あいだは近くの 4 マスから按分）から色を塗る。色の境目が階段にならないように
+// 地図に描く 24 時間雨量は、マス目の角が目立たないように、近くのマス目と重みをつけて平均する
+// （[1,4,6,4,1] を縦・横に 2 回。半径 2 マス＝10km ほど）。止まる見込みの判定と札の値には、ならす前の値を使う
+function blurGrid(g, w, h, times = 2) {
+  const K = [1, 4, 6, 4, 1], a = Float32Array.from(g), tmp = new Float32Array(g.length);
+  const pass = (src, dst, dx, dy) => {
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+      let s = 0, ws = 0;
+      for (let k = -2; k <= 2; k++) {
+        const x = i + k * dx, y = j + k * dy;
+        if (x < 0 || x >= w || y < 0 || y >= h) continue;
+        s += src[y * w + x] * K[k + 2]; ws += K[k + 2];
+      }
+      dst[j * w + i] = s / ws;
+    }
+  };
+  for (let n = 0; n < times; n++) { pass(a, tmp, 1, 0); pass(tmp, a, 0, 1); }
+  return a;
+}
+// マス目を UP 倍に細かくして（あいだは近くの 4 マスから按分）から色を塗る。色の境目が階段にならないように。
+// soft: いちばん薄い色の外側を、その半分の値から少しずつ透かしてぼかす
 const UP = 3;
-function gridImage(R, g, colors) {
+function gridImage(R, g, colors, soft = false) {
   const m = R.meta, W = m.w * UP, H = m.h * UP, img = new ImageData(W, H);
   const v = (i, j) => g[Math.min(m.h - 1, Math.max(0, j)) * m.w + Math.min(m.w - 1, Math.max(0, i))];
   const lo = colors[colors.length - 1][0];
   for (let J = 0; J < H; J++) for (let I = 0; I < W; I++) {
     const fx = (I + 0.5) / UP - 0.5, fy = (J + 0.5) / UP - 0.5, i = Math.floor(fx), j = Math.floor(fy), ax = fx - i, ay = fy - j;
     const val = (v(i, j) * (1 - ax) + v(i + 1, j) * ax) * (1 - ay) + (v(i, j + 1) * (1 - ax) + v(i + 1, j + 1) * ax) * ay;
-    if (val < lo) continue;
-    let col = null;
+    if (val < (soft ? lo / 2 : lo)) continue;
+    let col = colors[colors.length - 1][1];
     for (const [t, c] of colors) if (val >= t) { col = c; break; }
     const o = (J * W + I) * 4;
-    img.data[o] = col[0]; img.data[o + 1] = col[1]; img.data[o + 2] = col[2]; img.data[o + 3] = 255;
+    img.data[o] = col[0]; img.data[o + 1] = col[1]; img.data[o + 2] = col[2]; img.data[o + 3] = val >= lo ? 255 : Math.round(255 * (val - lo / 2) / (lo / 2));
   }
   return img;
 }
