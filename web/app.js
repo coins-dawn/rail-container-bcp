@@ -40,7 +40,7 @@ async function optionsTo() {
 function clearResult() {
   if (S.trip) {
     planJob++;
-    Object.assign(S, { trip: null, geo: null, step: 0, sections: [], groups: [], listed: [], stops: [], focus: null, res: null, planSel: 0, risk: null, normalTruck: null });
+    Object.assign(S, { trip: null, geo: null, step: 0, sections: [], groups: [], listed: [], stops: [], focus: null, res: null, planSel: 0, risk: null });
     $("stepper").hidden = true; show("v-empty");
   }
   drawMap(); legend();
@@ -101,7 +101,7 @@ async function go(step, { scroll = true } = {}) {
 }
 
 async function run(trip) {
-  S.trip = trip; S.geo = tripGeometry(trip); S.res = null; S.planSel = 0; S.risk = null; S.normalTruck = null;
+  S.trip = trip; S.geo = tripGeometry(trip); S.res = null; S.planSel = 0; S.risk = null;
   S.sections = hazardSections(S.geo);
   S.groups = groupSections(S.sections);
   S.groups.forEach((g) => g.level = stopLevel(g));
@@ -141,13 +141,9 @@ function legRows(trip) {
   return `<ul class="steps">${out.join("")}</ul>`;
 }
 
-async function renderNormal() {
+function renderNormal() {
   show("v-normal");
-  const t = S.trip, o = t.L[0][0], d = t.L[t.L.length - 1][2];
-  const road = await roadRoute(o, d);
-  if (S.trip !== t) return;
-  const dr = road ? truckDrive(t.o, road) : null;
-  S.normalTruck = road ? { road, dr } : null;
+  const t = S.trip;
   const n = t.L.filter((l) => l[1] !== "0").length;
   $("v-normal").innerHTML = `
     <div class="sum rail">
@@ -156,11 +152,6 @@ async function renderNormal() {
       <div class="meta"><span>${fmtDur(t.h - t.o)}</span><span>${Math.round(S.geo.len)}km</span><span>${n > 1 ? `乗継 ${n - 1} 回` : "直通"}</span></div>
       ${legRows(t)}
     </div>
-    ${road ? `<div class="sum truck">
-      <div class="sum-h"><span class="ic ic-truck"></span>同じ時刻にトラックで出したら</div>
-      <div class="sum-t">${fmtT(dr.arr)}<small>着</small>${delayBadge(dr.arr - t.h)}</div>
-      <div class="meta"><span>${Math.round(road.km)}km</span><span>運転 ${fmtDur(dr.drive)}</span>${dr.rests ? `<span>休息 ${dr.rests} 回</span>` : ""}${road.ferries.map(([nm]) => `<span>${esc(nm)} フェリー</span>`).join("")}</div>
-    </div>` : ""}
     <button class="next" id="to-risk">危ない区間を見る<span class="ic ic-chevron-right"></span></button>`;
   $("to-risk").onclick = () => go(1);
 }
