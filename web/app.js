@@ -239,8 +239,7 @@ function renderDetail() {
         <span class="rank f${grpClass(g) === 4 ? "d" : grpClass(g)}">${r + 1}</span>
         <span class="sec-b"><span class="ttl">${esc(g.label)}</span>
           <span class="chips">${grpChips(g)}</span>
-          <span class="chips"><span class="d">${scenDate(S.scen, g.tA)} 通過</span>${rainChip(g.rain, g.byHour)}${accChip(g.acc, g.byAcc)}</span>
-          <span class="d">基準 1h ${g.thr}mm・24h ${g.accThr}mm</span></span>
+          <span class="chips"><span class="d">${scenDate(S.scen, g.tA)} 通過</span>${rainChip(g.rain, g.byHour)}${accChip(g.acc, g.byAcc)}</span></span>
         <span class="radio"></span>
       </button>`;
   }).join("");
