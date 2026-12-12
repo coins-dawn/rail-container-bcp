@@ -16,19 +16,15 @@
 </header>
 <div class="app">
   <aside class="pane" id="pane">
-    <form id="form" class="card" onsubmit="return false">
+    <h2 class="pane-h">シミュレーション条件設定</h2>
+    <div class="card cond">
       <label class="fld"><span class="sg s">S</span><span class="lb">発</span><select id="from" aria-label="発の駅"></select></label>
       <label class="fld"><span class="sg g">G</span><span class="lb">着</span><select id="to" aria-label="着の駅"></select></label>
       <label class="fld"><span class="ic ic-clock-outline c-rail"></span><span class="lb">出発</span><select id="band" aria-label="出発の時間帯"></select></label>
-      <button type="submit" id="go" disabled><span class="ic ic-magnify"></span>検索</button>
-    </form>
-  </aside>
-
-  <aside class="sim" id="sim" hidden>
-    <div class="card">
-      <div class="sim-h"><span class="ic ic-weather-pouring"></span>降雨シミュレーション</div>
       <label class="fld"><span class="ic ic-weather-rainy" id="scen-ic"></span><span class="lb">雨</span><select id="scen" aria-label="雨のシナリオ"></select></label>
       <div class="sim-src" id="scen-src"></div>
+    </div>
+    <div class="card sim" id="sim" hidden>
       <div class="clock">
         <span class="tm" id="sim-time"></span>
         <span class="where" id="sim-where"></span>
@@ -39,20 +35,18 @@
         <div class="trk"><div class="trk-bg" id="trk-bg"></div><div class="trk-marks" id="trk-marks"></div><input type="range" id="t" aria-label="時刻"></div>
       </div>
       <div class="trk-ends"><span id="t-start"></span><span id="t-end"></span></div>
-      <button type="button" class="next" id="to-risk">危ない区間を見る<span class="ic ic-chevron-right"></span></button>
     </div>
   </aside>
 
   <section class="mid" id="mid">
-    <div class="stepper" id="stepper" hidden></div>
+    <div class="mid-h" id="mid-h"><h2>経路の詳細情報</h2></div>
     <div class="res-body" id="res-body">
       <section id="v-empty" class="empty-res">
         <span class="ic ic-train-car-container"></span>
-        <p>「検索」で運び方を表示</p>
+        <p>発・着を選ぶと経路を表示</p>
         <p class="sub">地図の駅からも選べます</p>
       </section>
-      <section id="v-normal" hidden></section>
-      <section id="v-risk" hidden></section>
+      <section id="v-detail" hidden></section>
       <section id="v-plan" hidden></section>
     </div>
   </section>
