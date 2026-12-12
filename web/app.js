@@ -1,7 +1,7 @@
-// 画面: 左にシミュレーション条件（発・着・出発・雨と時刻）、その右に経路の詳細情報（通常の経路・リスク地点 → 代替経路）、地図
+// 画面: 左ペインにシミュレーション条件・通常の経路・リスク地点（代替経路を見るときはペインごと代替経路に）、地図の下に時刻のつまみ
 "use strict";
 
-// view: 右のペインの画面（detail: 通常の経路とリスク地点、plan: 代替経路）
+// view: 左ペインの画面（detail: 条件・通常の経路・リスク地点、plan: 代替経路）
 // scen: 雨のシナリオ（SCEN の番号）、R: その雨のデータ、t: 降雨シミュレーションの時刻（当日 0 時からの分）
 // stops: リスク地点 = 列車が通るころの雨で止まる見込みの区間（S.groups の番号、経路の順）。focus: そのうち選んでいる 1 つ
 // plans: 区間ごとの代替経路（区間の番号 → buildPlans の結果）。res: いま見ている代替経路
@@ -51,7 +51,7 @@ function clearResult() {
   if (S.trip) {
     planJob++; stopPlay();
     Object.assign(S, { trip: null, geo: null, view: "detail", prof: [], sections: [], groups: [], stops: [], focus: null, plans: {}, res: null, planSel: 0 });
-    renderHead(); show("v-empty"); $("sim").hidden = true;
+    show("v-empty"); $("sim").hidden = true;
     drawSim();
   }
   drawMap(); legend();
@@ -61,11 +61,10 @@ function showPins() {
   if (!map) return;
   const ll = [$("from").value, $("to").value].filter(Boolean).map((c) => [DATA.byCode[c].lon, DATA.byCode[c].lat]);
   if (!ll.length) return;
-  const el = map.getContainer(), left = window.innerWidth > 900 ? $("mid").getBoundingClientRect().right : 0;
-  const seen = (p) => { const q = map.project(p); return q.x > left + 30 && q.x < el.clientWidth - 30 && q.y > 70 && q.y < el.clientHeight - 30; };
+  const el = map.getContainer(), pad = fitPad(80, 60);
+  const seen = (p) => { const q = map.project(p); return q.x > pad.left - 50 && q.x < el.clientWidth - 30 && q.y > 70 && q.y < el.clientHeight - pad.bottom + 50; };
   if (ll.every(seen)) return;
   const b = ll.reduce((bb, p) => bb.extend(p), new maplibregl.LngLatBounds(ll[0], ll[0]));
-  const pad = fitPad(80, 60); pad.bottom += window.innerWidth > 900 ? 70 : 110;  // 下は凡例のぶん空ける
   map.fitBounds(b, { padding: pad, duration: 600, maxZoom: ll.length > 1 ? 8 : Math.max(map.getZoom(), 5.5) });
 }
 // 地図の駅から選んだとき（地図は、経路が出るときだけ動かす）
@@ -98,23 +97,23 @@ async function autoRun({ pins = true } = {}) {
   if (trip) { if (trip !== S.trip) await run(trip); }
   else { clearResult(); if (pins) showPins(); }
 }
-// 右のペインの見出し。代替経路からは、経路の詳細情報に戻れる
-function renderHead() {
-  const el = $("mid-h");
-  if (S.trip && S.view === "plan") {
-    el.innerHTML = `<button type="button" class="back" id="back"><span class="ic ic-arrow-left"></span>経路の詳細情報</button><span class="arrow">›</span><h2>代替経路</h2>`;
-    $("back").onclick = () => go("detail");
-  } else el.innerHTML = `<h2>経路の詳細情報</h2>`;
+// 左ペインの中身。代替経路のときは、条件・通常の経路・リスク地点をまとめて隠す
+function show(id) {
+  $("v-main").hidden = id === "v-plan";
+  ["v-empty", "v-detail", "v-plan"].forEach((v) => $(v).hidden = v !== id);
 }
-function show(id) { ["v-empty", "v-detail", "v-plan"].forEach((v) => $(v).hidden = v !== id); }
-async function go(view, { scroll = true, fit = true } = {}) {
+// 代替経路から戻ったら、ペインを見ていた位置に戻す
+let paneScroll = 0;
+const narrow = () => window.innerWidth <= 900;
+async function go(view, { fit = true } = {}) {
+  const from = S.view;
   S.view = view;
   if (view === "plan") { S.res = S.plans[S.focus] || null; S.planSel = 0; }
-  renderHead();
+  if (view === "plan" && from !== "plan") paneScroll = narrow() ? window.scrollY : $("pane").scrollTop;
   (view === "plan" ? renderPlan : renderDetail)();
-  if (scroll) {
-    $("res-body").scrollTop = 0;
-    if (window.innerWidth <= 900) document.querySelector(".mapwrap").scrollIntoView({ behavior: "smooth", block: "start" });
+  if (view !== from) {
+    const y = view === "plan" ? (narrow() ? $("pane").offsetTop : 0) : paneScroll;
+    if (narrow()) window.scrollTo(0, y); else $("pane").scrollTop = y;
   }
   drawMap(); legend(); drawSim();
   if (view === "plan") {
@@ -273,7 +272,6 @@ function focusGroup(i) {
     const a = Math.max(0, g.aOff - l.off), b = Math.min(l.shape.len, g.bOff - l.off);
     if (b > a) pts.push(...slice(l.shape.pts, l.shape.cum, a, b));
   });
-  if (window.innerWidth <= 900) document.querySelector(".mapwrap").scrollIntoView({ behavior: "smooth", block: "start" });
   drawMap();
   if (pts.length) fitPoints(pts);
 }
@@ -400,9 +398,11 @@ function planChips(p) {
 function renderPlan() {
   show("v-plan");
   const g = S.groups[S.focus];
-  const head = `<div class="cut"><span class="ic ic-alert-outline"></span><b>${esc(g.label)}</b><span class="d">を避けると</span></div>
+  const head = `<div class="plan-top"><button type="button" class="back" id="back"><span class="ic ic-arrow-left"></span>戻る</button><h2 class="pane-h">代替経路</h2></div>
+    <div class="cut"><span class="ic ic-alert-outline"></span><b>${esc(g.label)}</b><span class="d">を避けると</span></div>
     <div class="base"><span class="ic ic-train-car-container"></span>普段<b>${fmtT(S.trip.h)}</b>着</div>`;
-  if (!S.res) { $("v-plan").innerHTML = `${head}<p class="empty">計算しています…</p>`; return; }
+  const back = () => { $("back").onclick = () => go("detail"); };
+  if (!S.res) { $("v-plan").innerHTML = `${head}<p class="empty">計算しています…</p>`; back(); return; }
   const plans = S.res.plans;
   $("v-plan").innerHTML = `${head}
     ${plans.map((p, i) => `
@@ -413,6 +413,7 @@ function renderPlan() {
         <span class="chips">${planChips(p)}</span>
       </button>`).join("")}`;
   $("v-plan").querySelectorAll(".plan").forEach((b) => b.onclick = () => { S.planSel = +b.dataset.i; renderPlan(); drawMap(); legend(); fitPlan(); });
+  back();
 }
 
 // ------------------------------------------------------------------ 地図
@@ -614,7 +615,7 @@ function stationsAt(pt) {
 // 地図の左にペインが重なるので、ポップアップは見えている所に向けて開く
 function popupAnchor(ll) {
   const q = map.project(ll), W = map.getContainer().clientWidth, H = map.getContainer().clientHeight;
-  const left = window.innerWidth > 900 ? $("mid").getBoundingClientRect().right : 0;
+  const left = window.innerWidth > 900 ? $("pane").getBoundingClientRect().right : 0;
   const v = q.y < H / 2 ? "top" : "bottom", hz = q.x < left + 140 ? "left" : q.x > W - 140 ? "right" : "";
   return hz ? `${v}-${hz}` : v;
 }
@@ -651,11 +652,11 @@ function fitPlan() {
   const p = S.res.plans[S.planSel];
   fitPoints(p.trucks.flatMap((h) => h.road.pts).concat(S.res.stops.map((s) => s.pt)));
 }
-// 広い画面では左に 2 つのペインが並ぶので、地図の見える所はその右側だけ
+// 広い画面では左にペイン、下に時刻のつまみが重なるので、地図の見える所はその内側だけ
 function fitPad(wideV, narrowV) {
-  if (window.innerWidth <= 900) return { top: narrowV, bottom: narrowV, left: narrowV, right: narrowV };
-  const edge = document.getElementById("mid").getBoundingClientRect().right;
-  return { top: wideV, bottom: wideV, left: edge + wideV, right: wideV };
+  if (narrow()) return { top: narrowV, bottom: narrowV, left: narrowV, right: narrowV };
+  const edge = $("pane").getBoundingClientRect().right, sb = $("sim");
+  return { top: wideV, bottom: wideV + (sb.hidden ? 0 : sb.offsetHeight + 12), left: edge + wideV, right: wideV };
 }
 function fitPoints(pts) {
   if (!map) return;
@@ -773,7 +774,7 @@ async function main() {
     if (S.trip !== t) return;
     // 代替経路を見ている地点がこの雨でも止まる見込みなら、そのまま。そうでなければ経路の詳細情報に戻す
     if (S.view === "plan" && S.focus != null) { drawSim(); return; }
-    go("detail", { scroll: false, fit: S.view === "plan" });
+    go("detail", { fit: S.view === "plan" });
   };
   $("t").oninput = () => { stopPlay(); S.t = +$("t").value; drawSim(); };
   $("play").onclick = togglePlay;
@@ -785,7 +786,7 @@ async function main() {
   loadScenario(S.scen);  // 雨のデータは地図と並べて読み始めておく
   await initMap();
   // 地図を用意しているあいだに発・着を選び直して経路が出ていたら、地図に描き直す
-  if (S.trip) go(S.view, { scroll: false });
+  if (S.trip) go(S.view);
   else { drawMap(); legend(); autoRun(); }
 }
 main();
