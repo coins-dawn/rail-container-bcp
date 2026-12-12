@@ -292,7 +292,7 @@ function renderSim() {
   $("trk-bg").style.background = `linear-gradient(90deg, ${stops.join(", ")})`;
   // 地図の経路線と同じく、帯の上（進む向きの左）に 3m 以上の浸水、下（右）に土砂の区間を通る時間を線で。
   // 地図を引いたときと同じくならす: 帯を 6px ごとのます目に切り、ます目の中でその想定を通る時間が 15% 以上なら線を引いてつなぐ。
-  // リスク地点は地図と同じ番号の丸を、その地点を通る時刻に
+  // リスク地点は、その区間を通る時間（入ってから出るまで）を赤く透けた箱で囲み、真ん中に地図と同じ番号の丸
   const pct = (tt) => (tt - t.o) / span * 100;
   const bars = (kind) => {
     const n = Math.max(60, Math.round(($("trk-bg").clientWidth || 600) / 6)), w = 100 / n, got = new Float32Array(n);
@@ -313,8 +313,8 @@ function renderSim() {
     return html;
   };
   const ranks = S.stops.map((i, r) => {
-    const g = S.groups[i];
-    return `<b class="rk" style="left:${pct(timeOnLeg(S.geo.legs[g.cut.leg], g.cut.km)).toFixed(2)}%" title="${esc(g.label)}">${r + 1}</b>`;
+    const g = S.groups[i], a = pct(g.tA), b = Math.max(pct(g.tB), a + 0.8);
+    return `<s class="rz" style="left:${a.toFixed(2)}%;width:${(b - a).toFixed(2)}%"></s><b class="rk" style="left:${((a + b) / 2).toFixed(2)}%" title="${esc(g.label)}">${r + 1}</b>`;
   }).join("");
   $("trk-marks").innerHTML = bars("f") + bars("d") + ranks;
   drawSim();

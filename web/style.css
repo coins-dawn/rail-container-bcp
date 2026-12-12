@@ -132,6 +132,7 @@ select { display: block; width: 100%; min-width: 0; padding: 8px; font-size: 15p
 .trk-marks i.d { top: 25px; background: #8a5a2b; }
 .trk-marks .rk { position: absolute; top: 9px; width: 18px; height: 18px; margin-left: -9px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.15); color: #fff; font-size: 10px; font-weight: 700; line-height: 14px; text-align: center; pointer-events: none; z-index: 1; }
 .trk-marks .rk { background: var(--f3); }
+.trk-marks .rz { position: absolute; top: 1px; height: 34px; border-radius: 4px; background: rgba(214,40,40,.3); box-shadow: inset 0 0 0 1px rgba(214,40,40,.45); pointer-events: none; }
 .trk input[type=range] { position: absolute; inset: 0; width: 100%; margin: 0; background: transparent; -webkit-appearance: none; appearance: none; cursor: pointer; }
 .trk input[type=range]::-webkit-slider-runnable-track { background: transparent; height: 36px; }
 .trk input[type=range]::-moz-range-track { background: transparent; }
