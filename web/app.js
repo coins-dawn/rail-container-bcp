@@ -612,11 +612,10 @@ function stationsAt(pt) {
   for (const [, c] of near) if (!out.includes(c)) out.push(c);
   return out;
 }
-// 地図の左にペインが重なるので、ポップアップは見えている所に向けて開く
+// ポップアップは、地図の端で切れないように内側へ向けて開く
 function popupAnchor(ll) {
   const q = map.project(ll), W = map.getContainer().clientWidth, H = map.getContainer().clientHeight;
-  const left = window.innerWidth > 900 ? $("pane").getBoundingClientRect().right : 0;
-  const v = q.y < H / 2 ? "top" : "bottom", hz = q.x < left + 140 ? "left" : q.x > W - 140 ? "right" : "";
+  const v = q.y < H / 2 ? "top" : "bottom", hz = q.x < 140 ? "left" : q.x > W - 140 ? "right" : "";
   return hz ? `${v}-${hz}` : v;
 }
 let popup = null;
@@ -652,11 +651,11 @@ function fitPlan() {
   const p = S.res.plans[S.planSel];
   fitPoints(p.trucks.flatMap((h) => h.road.pts).concat(S.res.stops.map((s) => s.pt)));
 }
-// 広い画面では左にペイン、下に時刻のつまみが重なるので、地図の見える所はその内側だけ
+// 広い画面では地図の下に時刻のつまみが重なるので、地図の見える所はその上だけ（ペインは地図の左に並ぶ）
 function fitPad(wideV, narrowV) {
   if (narrow()) return { top: narrowV, bottom: narrowV, left: narrowV, right: narrowV };
-  const edge = $("pane").getBoundingClientRect().right, sb = $("sim");
-  return { top: wideV, bottom: wideV + (sb.hidden ? 0 : sb.offsetHeight + 12), left: edge + wideV, right: wideV };
+  const sb = $("sim");
+  return { top: wideV, bottom: wideV + (sb.hidden ? 0 : sb.offsetHeight + 12), left: wideV, right: wideV };
 }
 function fitPoints(pts) {
   if (!map) return;

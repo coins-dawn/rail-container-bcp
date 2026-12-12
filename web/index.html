@@ -10,13 +10,13 @@
 <link rel="stylesheet" href="style.css?v=dev">
 </head>
 <body>
-<header class="top">
-  <h1><a href="./" class="home">鉄道貨物 大雨う回シミュレータ</a></h1>
-  <a class="about" href="about.html" aria-label="このサービスについて"><span class="ic ic-information-outline"></span><span class="about-t">このサービスについて</span></a>
-</header>
 <div class="app">
-  <!-- 左ペイン: シミュレーション条件設定・通常の経路・浸水・土砂崩れリスク地点。代替経路を見るときは、ペインごと代替経路に入れ替える -->
+  <!-- 左端のペイン: サービスの名前・シミュレーション条件設定・通常の経路・浸水・土砂崩れリスク地点。代替経路を見るときは、名前の下をまるごと代替経路に入れ替える -->
   <aside class="pane" id="pane">
+    <div class="brand">
+      <h1><a href="./" class="home">鉄道貨物 大雨う回シミュレータ</a></h1>
+      <a class="about" href="about.html"><span class="ic ic-information-outline"></span>このサービスについて</a>
+    </div>
     <div id="v-main">
       <h2 class="pane-h">シミュレーション条件設定</h2>
       <div class="card cond">

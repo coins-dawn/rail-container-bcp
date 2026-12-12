@@ -12,14 +12,21 @@ button { font: inherit; cursor: pointer; }
 .top h1 a { color: var(--brand-dark); text-decoration: none; display: inline-flex; align-items: center; }
 .top h1 a::before { content: ""; display: inline-block; width: 24px; height: 24px; margin-right: 6px; background: var(--brand);
   -webkit-mask: url(icons/train-car-container.svg) center / contain no-repeat; mask: url(icons/train-car-container.svg) center / contain no-repeat; }
-.top .about { font-size: 14px; color: var(--ink); text-decoration: none; display: inline-flex; gap: 4px; align-items: center; }
-.top .about:hover { text-decoration: underline; }
 
-/* 地図を背景いっぱいに敷き、左に 1 つのペイン（条件・通常の経路・リスク地点）を上から下まで浮かべる。地図の下に時刻のつまみ */
-.app { position: relative; height: calc(100vh - var(--head)); --gap: 12px; --w1: 380px; --float: calc(var(--gap) * 2 + var(--w1)); }
-.pane { position: absolute; top: var(--gap); bottom: var(--gap); left: var(--gap); width: var(--w1); z-index: 2; border-radius: 12px; box-shadow: 0 4px 18px rgba(0,0,0,.16); border: 1px solid rgba(0,0,0,.06); overflow-y: auto; padding: 12px 14px 0; background: rgba(244,251,252,.97); }
+/* 左端にペイン（サービスの名前・条件・通常の経路・リスク地点）を上から下まですき間なく置き、その右を地図に。地図の下に時刻のつまみ */
+.app { position: relative; height: 100vh; --gap: 12px; --w1: 380px; }
+.pane { position: absolute; top: 0; bottom: 0; left: 0; width: var(--w1); z-index: 2; overflow-y: auto; padding: 0 14px; background: #f4fbfc; border-right: 1px solid #d5e3e6; box-shadow: 2px 0 12px rgba(0,0,0,.08); }
+/* ペインの一番上: サービスの名前と「このサービスについて」 */
+.brand { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin: 0 -14px 14px; padding: 14px 14px 12px; background: #e8f5f7; border-bottom: 1px solid #d5e3e6; }
+.brand h1 { font-size: 18px; margin: 0; }
+.brand h1 a { color: var(--brand-dark); text-decoration: none; display: inline-flex; align-items: center; }
+.brand h1 a::before { content: ""; display: inline-block; width: 24px; height: 24px; margin-right: 6px; background: var(--brand);
+  -webkit-mask: url(icons/train-car-container.svg) center / contain no-repeat; mask: url(icons/train-car-container.svg) center / contain no-repeat; }
+.brand .about { display: inline-flex; align-items: center; gap: 4px; padding: 3px 12px 3px 8px; border: 1px solid #c5dde1; border-radius: 99px; background: #fff; color: var(--brand-dark); font-size: 12px; font-weight: 700; text-decoration: none; }
+.brand .about .ic { width: 16px; height: 16px; }
+.brand .about:hover { border-color: var(--brand); }
 .pane-h { font-size: 15px; font-weight: 800; color: var(--brand-dark); margin: 2px 2px 10px; }
-.mapwrap { position: absolute; inset: 0; z-index: 1; }
+.mapwrap { position: absolute; top: 0; bottom: 0; right: 0; left: var(--w1); z-index: 1; }
 #map { position: absolute; inset: 0; }
 
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
@@ -114,7 +121,7 @@ select { display: block; width: 100%; min-width: 0; padding: 8px; font-size: 15p
 .legend .ic { width: 14px; height: 14px; vertical-align: -2px; margin-right: 3px; }
 /* 降雨シミュレーション */
 /* 地図の下の時刻のつまみ（ペインの右、出典の「i」の左まで） */
-.simbar { position: absolute; left: var(--float); right: 52px; bottom: var(--gap); z-index: 2; display: flex; flex-direction: column; gap: 4px; padding: 8px 14px 6px; background: rgba(255,255,255,.96); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 4px 18px rgba(0,0,0,.16); }
+.simbar { position: absolute; left: calc(var(--w1) + var(--gap)); right: 52px; bottom: var(--gap); z-index: 2; display: flex; flex-direction: column; gap: 4px; padding: 8px 14px 6px; background: rgba(255,255,255,.96); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 4px 18px rgba(0,0,0,.16); }
 .simbar[hidden] { display: none; }
 .sim-src { font-size: 11px; color: var(--sub); margin: -4px 0 0 64px; }
 .clock { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 8px; padding: 0 2px; }
@@ -167,7 +174,7 @@ select { display: block; width: 100%; min-width: 0; padding: 8px; font-size: 15p
 button:disabled .sg { opacity: .45; }
 .st-pop .near { margin-top: 8px; font-size: 11px; color: var(--sub); display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .st-pop .near button { border: 1px solid var(--line); background: #fff; border-radius: 99px; padding: 1px 8px; font-size: 11px; color: var(--brand-dark); }
-.layers { position: absolute; top: 12px; left: var(--float); background: rgba(255,255,255,.96); border: 1px solid var(--line); border-radius: 10px; padding: 6px 12px; font-size: 13px; box-shadow: 0 1px 4px rgba(0,0,0,.08); z-index: 2; }
+.layers { position: absolute; top: 12px; left: 12px; background: rgba(255,255,255,.96); border: 1px solid var(--line); border-radius: 10px; padding: 6px 12px; font-size: 13px; box-shadow: 0 1px 4px rgba(0,0,0,.08); z-index: 2; }
 .layers-ttl { font-size: 12px; color: var(--sub); display: flex; gap: 4px; align-items: center; border: 0; background: none; padding: 2px 0; }
 .layers label { display: flex; gap: 6px; align-items: center; padding: 2px 0; cursor: pointer; }
 .layers .swx { display: inline-flex; margin-left: auto; padding-left: 8px; }
@@ -218,12 +225,10 @@ button:disabled .sg { opacity: .45; }
 
 /* スマホ: シミュレーション条件 → 地図 → 経路の詳細情報 の順に縦に並べる */
 @media (max-width: 900px) {
-  .top { padding: 0 10px; gap: 8px; }
   .top h1 { font-size: 15px; }
-  .top .about { font-size: 12px; white-space: nowrap; }
-  .top .about .ic { width: 22px; height: 22px; }
-  .top .about-t { display: none; }
-  .app { display: flex; flex-direction: column; height: auto; --float: 10px; }
+  .app { display: flex; flex-direction: column; height: auto; }
+  .brand { flex-direction: row; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; }
+  .brand h1 { font-size: 16px; }
   .pane, .simbar { position: static; width: auto; max-height: none; border-radius: 0; box-shadow: none; border: 0; border-bottom: 1px solid var(--line); overflow: visible; }
   .pane { order: 1; } .mapwrap { order: 2; position: relative; inset: auto; height: 58vh; } .simbar { order: 3; padding: 10px 12px 8px; }
   .empty-res { padding: 28px 18px 30px; }
