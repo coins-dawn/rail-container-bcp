@@ -328,7 +328,7 @@ function drawSim() {
       const changed = drawRainFrame(S.R, S.scen, S.t, kind), src = map.getSource(id);
       if (!src) {
         map.addSource(id, { type: "canvas", canvas: RAIN_KIND[kind].canvas, coordinates: rainCoords(S.R), animate: false });
-        map.addLayer({ id, type: "raster", source: id, paint: { "raster-opacity": id === "acc" ? 0.6 : 0.72, "raster-resampling": "linear", "raster-fade-duration": 0 } }, "net");
+        map.addLayer({ id, type: "raster", source: id, paint: { "raster-opacity": id === "acc" ? 0.45 : 0.72, "raster-resampling": "linear", "raster-fade-duration": 0 } }, "net");
       } else if (changed) {
         // canvas を描き直したら、1 枚ぶんだけ地図に送る
         src.play(); map.once("render", () => src.pause());
@@ -503,11 +503,14 @@ async function initMap() {
   map.addLayer({ id: "route-case", type: "line", source: "route", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#fff", "line-width": 8 } });
   map.addLayer({ id: "route", type: "line", source: "route", layout: { "line-cap": "round", "line-join": "round" },
     paint: { "line-color": ["case", ["==", ["get", "truck"], 1], "#e8590c", "#0b7285"], "line-width": 4.5, "line-opacity": ["case", ["==", ["get", "dim"], 1], 0.35, 1] } });
-  // 進む向きに流れる白い点（animateFlow で動かす）
+  // 浸水・土砂の区間は、経路の線そのものの色を替える（少しだけ太く）。流れる点はその上に重ねる
+  map.addLayer({ id: "route-flood", type: "line", source: "route-flood", layout: { "line-cap": "butt", "line-join": "round" },
+    paint: { "line-color": ["match", ["get", "c"], 3, FCOL[3], 2, FCOL[2], 4, FCOL[4], FCOL[1]], "line-width": 6 } });
+  // 進む向きに流れる白い点（animateFlow で動かす）。区間で切らない経路の線に描くので、点の並びは途切れない
   map.addLayer({ id: "route-flow", type: "line", source: "route", filter: ["!=", ["get", "dim"], 1], layout: { "line-cap": "butt", "line-join": "round" },
     paint: { "line-color": "#fff", "line-width": FLOW.rail.w, "line-opacity": 0.95, "line-dasharray": dashAt(FLOW.rail, 0), "line-dasharray-transition": { duration: 0, delay: 0 } } });
-  map.addLayer({ id: "route-flood", type: "line", source: "route-flood", layout: { "line-cap": "round" },
-    paint: { "line-color": ["match", ["get", "c"], 3, FCOL[3], 2, FCOL[2], 4, FCOL[4], FCOL[1]], "line-width": ["match", ["get", "c"], 3, 9, 2, 8, 4, 8, 6] } });
+  // 地図を引いたり寄せたりして、浸水・土砂の区間をならす細かさが変わったら描き直す
+  map.on("zoomend", () => { if (S.geo && S.view === "detail" && smoothBand() !== S.floodBand) drawMap(); });
   map.addLayer({ id: "plan-rail", type: "line", source: "plan-rail", layout: { "line-cap": "round" }, paint: { "line-color": "#0b7285", "line-width": 4.5 } });
   map.addLayer({ id: "plan-rail-flow", type: "line", source: "plan-rail", layout: { "line-cap": "butt", "line-join": "round" },
     paint: { "line-color": "#fff", "line-width": FLOW.rail.w, "line-opacity": 0.95, "line-dasharray": dashAt(FLOW.rail, 0), "line-dasharray-transition": { duration: 0, delay: 0 } } });
@@ -684,15 +687,44 @@ function drawMap() {
   map.getSource("marks").setData(fc(M));
   map.getSource("ranks").setData(fc(RK.reverse()));
 }
+// 線路の上の浸水（3m 以上 3・0.5〜3m 2）・土砂（4）の区間。地図を引いているときは、細かい切れ目をならして色を続ける:
+// 経路を、引くほど長います目（ズーム 10 で 0.5km＝画面で 8px ほど、1 段引くごとに 2 倍）に切り、ます目の中で想定のある長さが 15% 以上なら、
+// いちばん長い種類（同じなら 3m 以上の浸水 → 0.5〜3m → 土砂）の色にして、同じ色の続くます目をつなぐ。ズーム 11 からは元のまま
+const SMOOTH_RAW = 11;
+function smoothBand() { return map ? Math.max(4, Math.min(SMOOTH_RAW, Math.floor(map.getZoom()))) : SMOOTH_RAW; }
+function floodLines(band) {
+  const out = [];
+  S.geo.legs.forEach((l) => {
+    if (l.tr === "0") return;
+    const runs = (l.shape.ds || []).map(([x, y]) => [x, y, 4]).concat(l.shape.fl.filter((r) => r[2] >= 2));
+    const piece = (a, b, c) => { if (b - a > 0.01) out.push(line(slice(l.shape.pts, l.shape.cum, a, b), { c })); };
+    if (band >= SMOOTH_RAW) { runs.forEach(([x, y, c]) => piece(x, y, c)); return; }
+    const w = 0.5 * 2 ** (10 - band), len = l.shape.len, n = Math.max(1, Math.ceil(len / w));
+    const got = { 3: new Float32Array(n), 2: new Float32Array(n), 4: new Float32Array(n) };
+    for (const [x, y, c] of runs) {
+      for (let k = Math.floor(x / w); k <= Math.min(n - 1, Math.floor(y / w)); k++) {
+        const o = Math.min(y, (k + 1) * w) - Math.max(x, k * w);
+        if (o > 0) got[c][k] += o;
+      }
+    }
+    let start = 0, cur = 0;
+    for (let k = 0; k <= n; k++) {
+      let c = 0;
+      if (k < n) {
+        const span = Math.min(len, (k + 1) * w) - k * w, tot = got[3][k] + got[2][k] + got[4][k];
+        if (tot >= 0.15 * span) c = [3, 2, 4].reduce((m, x) => (got[x][k] > got[m][k] ? x : m));
+      }
+      if (k === n || c !== cur) { if (cur) piece(start * w, Math.min(len, k * w), cur); start = k; cur = c; }
+    }
+  });
+  return out;
+}
 function drawResult(R, F, M, PR, PT, RK) {
   const planMode = S.view === "plan" && S.res;
   S.geo.legs.forEach((l) => R.push(line(l.shape.pts, { truck: l.tr === "0" ? 1 : 0, dim: planMode ? 1 : 0 })));
   if (S.view === "detail") {
-    S.geo.legs.forEach((l) => {
-      if (l.tr === "0") return;
-      for (const [x, y] of l.shape.ds || []) F.push(line(slice(l.shape.pts, l.shape.cum, x, y), { c: 4 }));
-      for (const [x, y, c] of l.shape.fl) if (c >= 2) F.push(line(slice(l.shape.pts, l.shape.cum, x, y), { c }));
-    });
+    S.floodBand = smoothBand();
+    F.push(...floodLines(S.floodBand));
     S.stops.forEach((i, r) => {
       const g = S.groups[i];
       RK.push(point(grpPoint(g), { r: r + 1, i, c: grpClass(g), sel: S.focus === i ? 1 : 0 }));
@@ -761,8 +793,8 @@ async function main() {
   optionsFrom();
   $("scen").innerHTML = SCEN.map((c, i) => `<option value="${i}">${c.name}</option>`).join("");
   const qs = new URLSearchParams(location.search), q = qs.get("sample");
-  // 確かめる用に ?scen=0・1 でも選べる
-  if (/^[01]$/.test(qs.get("scen") || "")) $("scen").value = qs.get("scen");
+  // はじめは「年に数回の豪雨」。確かめる用に ?scen=0・1 でも選べる
+  $("scen").value = /^[01]$/.test(qs.get("scen") || "") ? qs.get("scen") : "1";
   S.scen = +$("scen").value; scenIcon();
   $("scen").onchange = async () => {
     stopPlay();
