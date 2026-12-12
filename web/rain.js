@@ -8,18 +8,24 @@ const SCEN = [
   { key: "heavy", name: "年に数回の豪雨", ic: "weather-pouring", when: "2023年6月30日〜7月1日", base: "2023-06-30" },
 ];
 
-// 区間（駅と駅のあいだ）の想定の大きさごとに、止まる見込みになる 1 時間の雨の強さ（mm）。このサービスの仮定。about.html に同じ値を書く
-//   A 土砂災害警戒区域を 10km 以上通る → 20mm（強い雨）
-//   B 3m 以上の浸水想定と土砂災害警戒区域を合わせて 20km 以上通る → 30mm（激しい雨）
-//   C それ以外の、浸水・土砂の想定のある区間 → 50mm（非常に激しい雨）
-// 列車がその区間を通る 1 時間前から通り終わるまでに、区間の浸水・土砂の想定のある所に降った雨のいちばん強い値で見る
-const RISK = { A: { thr: 20, name: "土砂が多い" }, B: { thr: 30, name: "浸水・土砂が多い" }, C: { thr: 50, name: "想定あり" } };
+// 区間（駅と駅のあいだ）の想定の大きさごとに、止まる見込みになる雨。このサービスの仮定。about.html に同じ値を書く
+//   thr: 1 時間の雨（mm）、acc: その時刻までの 24 時間の雨（mm）。どちらかを超えたら止まる見込み
+//   A 土砂災害警戒区域を 10km 以上通る → 20mm（強い雨）・100mm
+//   B 3m 以上の浸水想定と土砂災害警戒区域を合わせて 20km 以上通る → 30mm（激しい雨）・150mm
+//   C それ以外の、浸水・土砂の想定のある区間 → 50mm（非常に激しい雨）・200mm
+// 1 時間の雨は、列車がその区間を通る 1 時間前から通り終わるまでに、区間の浸水・土砂の想定のある所に降った雨のいちばん強い値で見る
+// 24 時間の雨は、列車がその区間を通るあいだの、同じ所の 24 時間雨量のいちばん大きい値で見る
+const RISK = { A: { thr: 20, acc: 100 }, B: { thr: 30, acc: 150 }, C: { thr: 50, acc: 200 } };
 function riskClass(g) { return g.kd >= 10 ? "A" : g.km3 + g.kd >= 20 ? "B" : "C"; }
 
 // 気象庁の雨の色（1 時間の雨量）
 const RAIN_COLORS = [[80, [180, 0, 104]], [50, [255, 40, 0]], [30, [255, 153, 0]], [20, [250, 245, 0]], [10, [0, 65, 255]], [5, [33, 140, 255]], [1, [160, 210, 255]]];
 function rainColor(mm) { for (const [v, c] of RAIN_COLORS) if (mm >= v) return c; return null; }
 function rainCss(mm) { const c = rainColor(mm); return c ? `rgb(${c.join(",")})` : null; }
+// 24 時間雨量の色（気象庁の降水量の色にならい、止まる見込みの基準 100・150・200mm を色の境目にする）
+const ACC_COLORS = [[300, [180, 0, 104]], [200, [255, 40, 0]], [150, [255, 153, 0]], [100, [250, 245, 0]], [50, [0, 65, 255]], [30, [33, 140, 255]], [10, [160, 210, 255]]];
+function accColor(mm) { for (const [v, c] of ACC_COLORS) if (mm >= v) return c; return null; }
+function accCss(mm) { const c = accColor(mm); return c ? `rgb(${c.join(",")})` : null; }
 
 const RAIN = {};  // シナリオの番号 → { meta, days: [Uint8Array], W（画像の幅） }
 async function loadScenario(i) {
@@ -51,47 +57,81 @@ const mercY = (lat) => Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360));
 // 夜中（0〜5 時）に出る列車は、シナリオの日の夜に出るものとして、列車の時刻を 1 日ずらして雨と合わせる
 let RAIN_SHIFT = 0;
 function setRainShift(trip) { RAIN_SHIFT = (((trip.o % 1440) + 1440) % 1440) < 300 ? 1440 : 0; }
-// 列車の時刻（当日 0 時からの分）の、その時刻を含む 1 時間の雨（mm）。データの外は 0
-function rainAt(R, lon, lat, tMin) {
-  const m = R.meta, h = R.off + Math.floor((tMin + RAIN_SHIFT) / 60);
-  if (h < 0 || h >= m.hours) return 0;
+// 列車の時刻（当日 0 時からの分）を含む 1 時間が、データの何時間目か
+function hourIdx(R, tMin) { return R.off + Math.floor((tMin + RAIN_SHIFT) / 60); }
+// 位置のマス目（画像の外は -1）
+function cellIdx(R, lon, lat) {
+  const m = R.meta;
   const i = Math.floor((lon - m.lon0) / (m.lon1 - m.lon0) * m.w);
   const j = Math.floor((mercY(m.lat1) - mercY(lat)) / (mercY(m.lat1) - mercY(m.lat0)) * m.h);
-  if (i < 0 || i >= m.w || j < 0 || j >= m.h) return 0;
-  const day = Math.floor(h / 24), hh = h % 24, r = Math.floor(hh / m.cols), c = hh % m.cols;
-  return R.days[day][(r * m.h + j) * R.sheetW + c * m.w + i] / m.scale;
+  return i < 0 || i >= m.w || j < 0 || j >= m.h ? -1 : j * m.w + i;
+}
+// データの h 時間目の、マス目 k の 1 時間の雨（mm）
+function hourVal(R, h, k) {
+  const m = R.meta;
+  if (h < 0 || h >= m.hours || k < 0) return 0;
+  const hh = h % 24, r = Math.floor(hh / m.cols), c = hh % m.cols, j = Math.floor(k / m.w), i = k - j * m.w;
+  return R.days[Math.floor(h / 24)][(r * m.h + j) * R.sheetW + c * m.w + i] / m.scale;
+}
+// 列車の時刻を含む 1 時間の雨（mm）。データの外は 0
+function rainAt(R, lon, lat, tMin) { return hourVal(R, hourIdx(R, tMin), cellIdx(R, lon, lat)); }
+// その時刻までの 24 時間の雨（mm）。時刻を含む 1 時間と、その前の 23 時間の合計
+const ACC_H = 24;
+function accAt(R, lon, lat, tMin) {
+  const h = hourIdx(R, tMin), k = cellIdx(R, lon, lat);
+  let sum = 0;
+  for (let x = h - ACC_H + 1; x <= h; x++) sum += hourVal(R, x, k);
+  return sum;
 }
 
-// 地図に重ねる 1 時間ぶんの雨の画像（気象庁の色）。canvas に描いて、地図の canvas のソースにする
+// 地図に重ねる雨の画像。1 時間雨量（kind "hour"）と 24 時間雨量（"acc"）を、それぞれ canvas に描いて地図の canvas のソースにする
+const RAIN_KIND = {
+  hour: { colors: () => RAIN_COLORS, canvas: document.createElement("canvas"), shown: null },
+  acc: { colors: () => ACC_COLORS, canvas: document.createElement("canvas"), shown: null },
+};
 const frameCache = new Map();
-const rainCanvas = document.createElement("canvas");
 // 描いたら true（前と同じ時間なら false）
-let rainShown = null;
-function drawRainFrame(R, scen, tMin) {
-  const m = R.meta, h = R.off + Math.floor((tMin + RAIN_SHIFT) / 60), key = `${scen}:${h}`;
-  if (rainShown === key) return false;
-  if (rainCanvas.width !== m.w * UP || rainCanvas.height !== m.h * UP) { rainCanvas.width = m.w * UP; rainCanvas.height = m.h * UP; }
-  const x = rainCanvas.getContext("2d");
-  if (!frameCache.has(key)) frameCache.set(key, rainImage(R, h));
-  x.putImageData(frameCache.get(key), 0, 0);
-  rainShown = key;
+function drawRainFrame(R, scen, tMin, kind) {
+  const K = RAIN_KIND[kind], m = R.meta, h = hourIdx(R, tMin), key = `${kind}:${scen}:${h}`;
+  if (K.shown === key) return false;
+  if (K.canvas.width !== m.w * UP || K.canvas.height !== m.h * UP) { K.canvas.width = m.w * UP; K.canvas.height = m.h * UP; }
+  if (!frameCache.has(key)) {
+    if (frameCache.size > 160) frameCache.delete(frameCache.keys().next().value);
+    frameCache.set(key, gridImage(R, kind === "acc" ? accGrid(R, h) : hourGrid(R, h), K.colors()));
+  }
+  K.canvas.getContext("2d").putImageData(frameCache.get(key), 0, 0);
+  K.shown = key;
   return true;
+}
+function hourGrid(R, h, add) {
+  const m = R.meta, g = add || new Float32Array(m.w * m.h);
+  if (h < 0 || h >= m.hours) return g;
+  const day = R.days[Math.floor(h / 24)], hh = h % 24, r = Math.floor(hh / m.cols), c = hh % m.cols;
+  for (let j = 0; j < m.h; j++) {
+    const row = (r * m.h + j) * R.sheetW + c * m.w, o = j * m.w;
+    for (let i = 0; i < m.w; i++) g[o + i] += day[row + i] / m.scale;
+  }
+  return g;
+}
+function accGrid(R, h) {
+  const g = new Float32Array(R.meta.w * R.meta.h);
+  for (let x = h - ACC_H + 1; x <= h; x++) hourGrid(R, x, g);
+  return g;
 }
 // マス目を UP 倍に細かくして（あいだは近くの 4 マスから按分）から色を塗る。色の境目が階段にならないように
 const UP = 3;
-function rainImage(R, h) {
+function gridImage(R, g, colors) {
   const m = R.meta, W = m.w * UP, H = m.h * UP, img = new ImageData(W, H);
-  if (h >= 0 && h < m.hours) {
-    const day = R.days[Math.floor(h / 24)], hh = h % 24, r = Math.floor(hh / m.cols), cc = hh % m.cols;
-    const v = (i, j) => day[(r * m.h + Math.min(m.h - 1, Math.max(0, j))) * R.sheetW + cc * m.w + Math.min(m.w - 1, Math.max(0, i))];
-    for (let J = 0; J < H; J++) for (let I = 0; I < W; I++) {
-      const fx = (I + 0.5) / UP - 0.5, fy = (J + 0.5) / UP - 0.5, i = Math.floor(fx), j = Math.floor(fy), ax = fx - i, ay = fy - j;
-      const val = (v(i, j) * (1 - ax) + v(i + 1, j) * ax) * (1 - ay) + (v(i, j + 1) * (1 - ax) + v(i + 1, j + 1) * ax) * ay;
-      const col = rainColor(val / m.scale);
-      if (!col) continue;
-      const o = (J * W + I) * 4;
-      img.data[o] = col[0]; img.data[o + 1] = col[1]; img.data[o + 2] = col[2]; img.data[o + 3] = 255;
-    }
+  const v = (i, j) => g[Math.min(m.h - 1, Math.max(0, j)) * m.w + Math.min(m.w - 1, Math.max(0, i))];
+  const lo = colors[colors.length - 1][0];
+  for (let J = 0; J < H; J++) for (let I = 0; I < W; I++) {
+    const fx = (I + 0.5) / UP - 0.5, fy = (J + 0.5) / UP - 0.5, i = Math.floor(fx), j = Math.floor(fy), ax = fx - i, ay = fy - j;
+    const val = (v(i, j) * (1 - ax) + v(i + 1, j) * ax) * (1 - ay) + (v(i, j + 1) * (1 - ax) + v(i + 1, j + 1) * ax) * ay;
+    if (val < lo) continue;
+    let col = null;
+    for (const [t, c] of colors) if (val >= t) { col = c; break; }
+    const o = (J * W + I) * 4;
+    img.data[o] = col[0]; img.data[o + 1] = col[1]; img.data[o + 2] = col[2]; img.data[o + 3] = 255;
   }
   return img;
 }
@@ -124,26 +164,33 @@ function trainAt(trip, geo, t) {
 function judgeGroups(R, trip, geo, groups) {
   for (const g of groups) {
     g.cls = riskClass(g);
-    g.thr = RISK[g.cls].thr;
+    g.thr = RISK[g.cls].thr; g.accThr = RISK[g.cls].acc;
     g.tA = timeAtOff(trip, geo, g.aOff); g.tB = timeAtOff(trip, geo, g.bOff);
-    let mx = 0;
-    const h0 = Math.floor((g.tA - 60) / 60), h1 = Math.floor(g.tB / 60);
+    const h0 = hourIdx(R, g.tA - 60), hA = hourIdx(R, g.tA), h1 = hourIdx(R, g.tB);
+    let mx = 0, acc = 0;
     for (const [li, a, b] of g.runs) {
       const s = geo.legs[li].shape;
       for (let km = a; km <= b + 1e-6; km += 1) {
-        const p = pointAt(s.pts, s.cum, Math.min(km, b));
-        for (let h = h0; h <= h1; h++) mx = Math.max(mx, rainAt(R, p[0], p[1], h * 60));
+        const p = pointAt(s.pts, s.cum, Math.min(km, b)), k = cellIdx(R, p[0], p[1]);
+        if (k < 0) continue;
+        for (let h = h0; h <= h1; h++) mx = Math.max(mx, hourVal(R, h, k));
+        // 24 時間雨量: 区間に入る時刻の値から、1 時間ずつ足し引きして出る時刻まで
+        let sum = 0;
+        for (let x = hA - ACC_H + 1; x <= hA; x++) sum += hourVal(R, x, k);
+        acc = Math.max(acc, sum);
+        for (let h = hA + 1; h <= h1; h++) { sum += hourVal(R, h, k) - hourVal(R, h - ACC_H, k); acc = Math.max(acc, sum); }
       }
     }
-    g.rain = mx;
-    g.stop = mx >= g.thr;
+    g.rain = mx; g.acc = acc;
+    g.byHour = mx >= g.thr; g.byAcc = acc >= g.accThr;
+    g.stop = g.byHour || g.byAcc;
   }
 }
 
-// 列車が浴びる雨（出発から着くまで 10 分ごと）
+// 列車が浴びる雨（出発から着くまで 10 分ごと）: [時刻, 1 時間雨量, 24 時間雨量]
 function trainRainProfile(R, trip, geo, step = 10) {
   const out = [];
-  for (let t = trip.o; t <= trip.h; t += step) { const p = trainAt(trip, geo, t); out.push([t, rainAt(R, p.pt[0], p.pt[1], t)]); }
+  for (let t = trip.o; t <= trip.h; t += step) { const p = trainAt(trip, geo, t); out.push([t, rainAt(R, p.pt[0], p.pt[1], t), accAt(R, p.pt[0], p.pt[1], t)]); }
   return out;
 }
 

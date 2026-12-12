@@ -221,11 +221,19 @@ function rainHead(tail) {
   return `<div class="wx-h"><span class="ic ic-${c.ic} wx${S.scen + 1}"></span><b>${c.name}</b>${tail}</div>`;
 }
 // 1 時間の雨の札（気象庁の色）
-function rainChip(mm, pre = "") {
+// over: 区間の基準を超えた値（赤い枠で目立たせる）
+function rainChip(mm, over = false) {
   const c = rainColor(mm);
-  if (!c) return `<span class="chip rain dry">${pre}雨なし</span>`;
+  if (!c) return `<span class="chip rain dry">1h 雨なし</span>`;
   const dark = mm >= 20 && mm < 50;  // 黄・橙の地は黒い文字
-  return `<span class="chip rain" style="background:rgb(${c.join(",")});color:${dark ? "#1f2933" : "#fff"}">${pre}${Math.round(mm)}mm/h</span>`;
+  return `<span class="chip rain ${over ? "over" : ""}" style="background:rgb(${c.join(",")});color:${dark ? "#1f2933" : "#fff"}">1h ${Math.round(mm)}mm</span>`;
+}
+// 24 時間雨量の札
+function accChip(mm, over = false) {
+  const c = accColor(mm);
+  if (!c) return `<span class="chip rain dry">24h ${Math.round(mm)}mm</span>`;
+  const dark = mm >= 100 && mm < 200;
+  return `<span class="chip rain ${over ? "over" : ""}" style="background:rgb(${c.join(",")});color:${dark ? "#1f2933" : "#fff"}">24h ${Math.round(mm)}mm</span>`;
 }
 function renderRisk() {
   show("v-risk");
@@ -236,8 +244,8 @@ function renderRisk() {
         <span class="rank ${on ? `f${grpClass(g) === 4 ? "d" : grpClass(g)}` : "off"}">${r + 1}</span>
         <span class="sec-b"><span class="ttl">${esc(g.label)}</span>
           <span class="chips">${grpChips(g)}</span>
-          <span class="chips"><span class="d">${scenDate(S.scen, g.tA)} 通過</span>${rainChip(g.rain)}</span></span>
-        <span class="lv ${on ? "on" : ""}" title="この区間は 1 時間 ${g.thr}mm 以上の雨で止まる見込み">${on ? "止まる" : "走れる"}<small>基準 ${g.thr}mm/h</small></span>
+          <span class="chips"><span class="d">${scenDate(S.scen, g.tA)} 通過</span>${rainChip(g.rain, g.byHour)}${accChip(g.acc, g.byAcc)}</span></span>
+        <span class="lv ${on ? "on" : ""}" title="この区間は 1 時間 ${g.thr}mm 以上か、24 時間 ${g.accThr}mm 以上の雨で止まる見込み">${on ? "止まる" : "走れる"}<small>基準 1h ${g.thr}mm</small><small>24h ${g.accThr}mm</small></span>
       </button>`;
   }).join("");
   $("v-risk").innerHTML = `
@@ -274,11 +282,11 @@ function renderSim() {
   S.t = Math.min(Math.max(S.t, t.o), t.h); sl.value = String(S.t);
   $("t-start").textContent = `${scenDate(S.scen, t.o)} 発`;
   $("t-end").textContent = `${scenDate(S.scen, t.h)} 着`;
-  // 帯: 10 分ごとの、列車のいる所の雨
-  const span = t.h - t.o || 1, stops = [];
-  S.prof.forEach(([tt, mm], k) => {
+  // 帯: 10 分ごとの、列車のいる所の雨（24 時間雨量を出しているときは 24 時間雨量、そうでなければ 1 時間雨量の色）
+  const span = t.h - t.o || 1, stops = [], useAcc = $("ly-acc").checked || !$("ly-rain").checked;
+  S.prof.forEach(([tt, mm, acc], k) => {
     const a = (tt - t.o) / span * 100, b = k + 1 < S.prof.length ? (S.prof[k + 1][0] - t.o) / span * 100 : 100;
-    stops.push(`${rainCss(mm) || "#e3e8eb"} ${a.toFixed(2)}% ${b.toFixed(2)}%`);
+    stops.push(`${(useAcc ? accCss(acc) : rainCss(mm)) || "#e3e8eb"} ${a.toFixed(2)}% ${b.toFixed(2)}%`);
   });
   $("trk-bg").style.background = `linear-gradient(90deg, ${stops.join(", ")})`;
   // 止まる見込みの区間を通る時間に、赤い印
@@ -291,33 +299,39 @@ function renderSim() {
 // 時刻 t に列車がいる所・浴びている雨・止まる見込みの区間の中か
 function trainState(t) {
   const p = trainAt(S.trip, S.geo, t), leg = S.geo.legs[p.leg], off = leg.off + p.km;
-  const mm = S.R ? rainAt(S.R, p.pt[0], p.pt[1], t) : 0;
+  const mm = S.R ? rainAt(S.R, p.pt[0], p.pt[1], t) : 0, acc = S.R ? accAt(S.R, p.pt[0], p.pt[1], t) : 0;
   const stop = S.stops.some((i) => off >= S.groups[i].aOff - 0.3 && off <= S.groups[i].bOff + 0.3);
   const where = leg.tr === "0" ? "トラック便" : (() => { const [a, b] = placePair(p.leg, p.km); return a[0] === b[0] ? shortName(a[0]) : `${shortName(a[0])}〜${shortName(b[0])}`; })();
-  return { pt: p.pt, mm, stop, where, state: stop ? "stop" : mm >= 1 ? "wet" : "dry" };
+  return { pt: p.pt, mm, acc, stop, where, state: stop ? "stop" : mm >= 1 ? "wet" : "dry" };
 }
 function drawSim() {
   if (!map || !map.getSource("train")) return;
   if (!S.trip || !S.R) {
     map.getSource("train").setData(fc([]));
-    if (map.getLayer("rain")) map.setLayoutProperty("rain", "visibility", "none");
+    for (const id of ["rain", "acc"]) if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", "none");
     return;
   }
   const st = trainState(S.t);
   $("sim-time").textContent = scenDate(S.scen, S.t);
   $("sim-where").textContent = st.where;
-  $("sim-rain").innerHTML = st.stop ? `<span class="chip f3">止まる見込みの区間</span>` : rainChip(st.mm);
+  $("sim-rain").innerHTML = (st.stop ? `<span class="chip f3">止まる見込みの区間</span>` : "") + rainChip(st.mm) + accChip(st.acc);
   // 代替案を見ているあいだは、予定の列車は出さない
   map.getSource("train").setData(fc(S.step < 2 ? [point(st.pt, { icon: `train-${st.state}` })] : []));
-  const changed = drawRainFrame(S.R, S.scen, S.t), src = map.getSource("rain");
-  if (!src) {
-    map.addSource("rain", { type: "canvas", canvas: rainCanvas, coordinates: rainCoords(S.R), animate: false });
-    map.addLayer({ id: "rain", type: "raster", source: "rain", paint: { "raster-opacity": 0.72, "raster-resampling": "linear", "raster-fade-duration": 0 } }, "net");
-  } else if (changed) {
-    // canvas を描き直したら、1 枚ぶんだけ地図に送る
-    src.play(); map.once("render", () => src.pause());
+  // 地図の雨: 24 時間雨量（acc）と 1 時間雨量（rain）。出していない層は描かない
+  for (const [id, kind, box] of [["acc", "acc", "ly-acc"], ["rain", "hour", "ly-rain"]]) {
+    const on = $(box).checked;
+    if (on) {
+      const changed = drawRainFrame(S.R, S.scen, S.t, kind), src = map.getSource(id);
+      if (!src) {
+        map.addSource(id, { type: "canvas", canvas: RAIN_KIND[kind].canvas, coordinates: rainCoords(S.R), animate: false });
+        map.addLayer({ id, type: "raster", source: id, paint: { "raster-opacity": id === "acc" ? 0.6 : 0.72, "raster-resampling": "linear", "raster-fade-duration": 0 } }, "net");
+      } else if (changed) {
+        // canvas を描き直したら、1 枚ぶんだけ地図に送る
+        src.play(); map.once("render", () => src.pause());
+      }
+    }
+    if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", on ? "visible" : "none");
   }
-  map.setLayoutProperty("rain", "visibility", $("ly-rain").checked ? "visible" : "none");
 }
 let playTimer = null;
 function stopPlay() { if (playTimer) { clearInterval(playTimer); playTimer = null; } $("play").innerHTML = `<span class="ic ic-play"></span>`; }
@@ -535,6 +549,7 @@ function layerSwatches() {
   $("sw-flood").innerHTML = sw(FLOOD_SW);
   $("sw-dosha").innerHTML = sw(DOSHA_SW);
   $("sw-rain").innerHTML = RAIN_COLORS.slice().reverse().map(([v, c]) => `<i style="background:rgb(${c.join(",")})" title="1時間 ${v}mm 以上"></i>`).join("");
+  $("sw-acc").innerHTML = ACC_COLORS.slice().reverse().map(([v, c]) => `<i style="background:rgb(${c.join(",")})" title="24時間 ${v}mm 以上"></i>`).join("");
 }
 function layerToggles() {
   layerSwatches();
@@ -543,7 +558,8 @@ function layerToggles() {
   $("ly-sta").onchange = (e) => { vis("stations", e.target.checked); vis("stations-label", e.target.checked); };
   $("ly-flood").onchange = (e) => { vis("flood-tiles", e.target.checked); legend(); };
   $("ly-dosha").onchange = (e) => { DOSHA_TILES.forEach((_, i) => vis(`dosha-${i}`, e.target.checked)); legend(); };
-  $("ly-rain").onchange = (e) => { vis("rain", e.target.checked); legend(); };
+  // 雨の層を切り替えたら、描き直して、つまみの帯の色も合わせる
+  $("ly-rain").onchange = $("ly-acc").onchange = () => { renderSim(); drawSim(); legend(); };
   $("layers-ttl").onclick = () => $("layers").classList.toggle("open");
 }
 
@@ -689,9 +705,9 @@ function legend() {
   if (S.geo && S.step < 2 && S.R) {
     rows.push(`<div><span class="ic ic-train-car-container" style="color:${TRAIN_COL.dry}"></span>雨なし　<span class="ic ic-train-car-container" style="color:${TRAIN_COL.wet}"></span>雨の中　<span class="it"><span class="ic ic-train-car-container" style="color:${TRAIN_COL.stop}"></span>止まる区間</span></div>`);
   }
-  if (S.R && $("ly-rain").checked) {
-    rows.push(`<div class="sw">${RAIN_COLORS.slice().reverse().map(([v, c]) => `<span><i style="background:rgb(${c.join(",")})"></i>${v}</span>`).join("")}<span>mm/h</span></div>`);
-  }
+  const scale = (ttl, list) => `<div class="sw"><span class="sw-t">${ttl}</span>${list.slice().reverse().map(([v, c]) => `<span><i style="background:rgb(${c.join(",")})"></i>${v}</span>`).join("")}<span>mm</span></div>`;
+  if (S.R && $("ly-acc").checked) rows.push(scale("24時間雨量", ACC_COLORS));
+  if (S.R && $("ly-rain").checked) rows.push(scale("1時間雨量", RAIN_COLORS));
 
   el.innerHTML = rows.join("");
 }
