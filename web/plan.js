@@ -198,25 +198,6 @@ function hazardSections(geo) {
   return out.filter((s) => s.km + s.kd >= 0.2);
 }
 
-// ------------------------------------------------------------------ 天気と、止まる見込みの区間
-// 天気（左のペインで選ぶ）。0 晴れの日・1 通常の雨の日・2 年に数回の大雨の日
-const RAIN = [
-  { name: "晴れの日", short: "晴れ", ic: "weather-sunny" },
-  { name: "通常の雨の日", short: "雨", ic: "weather-rainy" },
-  { name: "年に数回の大雨の日", short: "大雨", ic: "weather-pouring" },
-];
-// 区間（駅と駅のあいだ）が止まる見込みになる、いちばん弱い天気（このサービスの仮定。about.html に同じ値を書く）
-//   通常の雨から: 土砂災害警戒区域を 10km 以上通る（崖崩れ・土石流のおそれが続く）
-//   大雨から: 3m 以上の浸水想定と土砂災害警戒区域を、合わせて 20km 以上通る
-//   どちらでもない区間は、大雨でも止まらない見込みとする
-const STOP_RULE = { rainDosha: 10, heavySum: 20 };
-function stopLevel(g) {
-  if (g.kd >= STOP_RULE.rainDosha) return 1;
-  if (g.km3 + g.kd >= STOP_RULE.heavySum) return 2;
-  return 0;
-}
-function stopsIn(level, rain) { return level > 0 && rain >= level; }
-
 // 区間の中のある位置に、列車が何時ごろいるか（発と着の時刻で按分）
 function timeOnLeg(leg, km) {
   if (leg.dep == null || leg.arr == null) return leg.dep ?? leg.arr ?? null;

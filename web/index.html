@@ -19,14 +19,28 @@
     <form id="form" class="card" onsubmit="return false">
       <label class="fld"><span class="sg s">S</span><span class="lb">発</span><select id="from" aria-label="発の駅"></select></label>
       <label class="fld"><span class="sg g">G</span><span class="lb">着</span><select id="to" aria-label="着の駅"></select></label>
-      <label class="fld"><span class="ic ic-train-car-container c-rail"></span><span class="lb">列車</span><select id="trip" aria-label="列車"></select></label>
-      <label class="fld"><span class="ic ic-weather-rainy wx1" id="rain-ic"></span><span class="lb">天気</span><select id="rain" aria-label="天気">
-        <option value="0">晴れの日</option>
-        <option value="1" selected>通常の雨の日</option>
-        <option value="2">年に数回の大雨の日</option>
-      </select></label>
+      <label class="fld"><span class="ic ic-clock-outline c-rail"></span><span class="lb">出発</span><select id="band" aria-label="出発の時間帯"></select></label>
       <button type="submit" id="go" disabled><span class="ic ic-magnify"></span>検索</button>
     </form>
+  </aside>
+
+  <aside class="sim" id="sim" hidden>
+    <div class="card">
+      <div class="sim-h"><span class="ic ic-weather-pouring"></span>降雨シミュレーション</div>
+      <label class="fld"><span class="ic ic-weather-rainy" id="scen-ic"></span><span class="lb">雨</span><select id="scen" aria-label="雨のシナリオ"></select></label>
+      <div class="sim-src" id="scen-src"></div>
+      <div class="clock">
+        <span class="tm" id="sim-time"></span>
+        <span class="where" id="sim-where"></span>
+        <span id="sim-rain"></span>
+      </div>
+      <div class="slider">
+        <button type="button" class="play" id="play" aria-label="再生"><span class="ic ic-play"></span></button>
+        <div class="trk"><div class="trk-bg" id="trk-bg"></div><div class="trk-marks" id="trk-marks"></div><input type="range" id="t" aria-label="時刻"></div>
+      </div>
+      <div class="trk-ends"><span id="t-start"></span><span id="t-end"></span></div>
+      <button type="button" class="next" id="to-risk">危ない区間を見る<span class="ic ic-chevron-right"></span></button>
+    </div>
   </aside>
 
   <section class="mid" id="mid">
@@ -52,7 +66,7 @@
         <label><input type="checkbox" id="ly-sta" checked>貨物駅</label>
         <label><input type="checkbox" id="ly-flood" checked>洪水浸水想定<span class="swx" id="sw-flood"></span></label>
         <label><input type="checkbox" id="ly-dosha" checked>土砂災害警戒区域<span class="swx" id="sw-dosha"></span></label>
-        <label><input type="checkbox" id="ly-risk">今の雨（キキクル）<span class="swx" id="sw-risk"></span></label>
+        <label><input type="checkbox" id="ly-rain" checked>雨<span class="swx" id="sw-rain"></span></label>
       </div>
     </div>
     <div class="legend" id="legend"></div>
@@ -61,6 +75,7 @@
 <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script src="plan.js"></script>
 <script src="hazard.js"></script>
+<script src="rain.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

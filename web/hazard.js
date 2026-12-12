@@ -1,4 +1,4 @@
-// 地図タイルの画素を読んで、道や線路の上の浸水想定・今の雨の危険度を数える（ブラウザの中で計算）
+// 地図タイルの画素を読んで、道や線路の上の浸水想定・土砂災害警戒区域を数える（ブラウザの中で計算）
 "use strict";
 
 const FLOOD_TILE = "https://disaportaldata.gsi.go.jp/raster/01_flood_l2_shinsuishin_data/{z}/{x}/{y}.png";
@@ -15,9 +15,6 @@ const DOSHA_COLORS = [
   [[230, 200, 50], 1], [[250, 230, 0], 1], [[255, 153, 0], 1],
   [[165, 0, 33], 2], [[250, 40, 0], 2],
 ];
-// 気象庁 キキクル の色（注意・警戒・危険・災害切迫）
-const RISK_COLORS = [[[242, 231, 0], 2], [[255, 40, 0], 3], [[170, 0, 170], 4], [[12, 0, 12], 5]];
-
 const tileCache = new Map();
 function loadTile(url) {
   if (tileCache.has(url)) return tileCache.get(url);
@@ -107,31 +104,4 @@ async function doshaOnLine(pts) {
   const km = {};
   for (const [v, len] of at.values()) km[v] = (km[v] || 0) + len;
   return { km };
-}
-
-// 気象庁 キキクル（浸水害・洪水）の最新の時刻
-let riskTimes = null;
-async function latestRisk() {
-  if (riskTimes) return riskTimes;
-  const list = await loadJSON("https://www.jma.go.jp/bosai/jmatile/data/risk/targetTimes.json");
-  const t = list.find((x) => x.elements && x.elements.includes("inund") && x.elements.includes("flood"));
-  riskTimes = t || null;
-  return riskTimes;
-}
-function riskTileUrl(t, el) {
-  return `https://www.jma.go.jp/bosai/jmatile/data/risk/${t.basetime}/${t.member}/${t.validtime}/surf/${el}/{z}/{x}/{y}.png`;
-}
-async function riskOnLine(pts) {
-  const t = await latestRisk();
-  if (!t) return null;
-  const res = {};
-  for (const el of ["inund", "flood"]) {
-    res[el] = await sampleLine(pts, { url: riskTileUrl(t, el), z: 10, table: RISK_COLORS, tol: 60, step: 1.0, other: null });
-  }
-  return { time: t.validtime, res };
-}
-function jmaTimeLabel(s) { // UTC の yyyymmddhhmmss → 日本時間
-  const d = new Date(Date.UTC(+s.slice(0, 4), +s.slice(4, 6) - 1, +s.slice(6, 8), +s.slice(8, 10), +s.slice(10, 12)));
-  const j = new Date(d.getTime() + 9 * 3600e3);
-  return `${j.getUTCMonth() + 1}月${j.getUTCDate()}日 ${String(j.getUTCHours()).padStart(2, "0")}:${String(j.getUTCMinutes()).padStart(2, "0")}`;
 }
