@@ -19,9 +19,28 @@ button { font: inherit; cursor: pointer; }
 /* ペインの一番上: サービスの名前と「このサービスについて」 */
 .brand { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin: 0 -14px 14px; padding: 14px 14px 12px; background: #e8f5f7; border-bottom: 1px solid #d5e3e6; }
 .brand h1 { font-size: 18px; margin: 0; }
-.brand h1 a { color: var(--brand-dark); text-decoration: none; display: inline-flex; align-items: center; }
-.brand h1 a::before { content: ""; display: inline-block; width: 24px; height: 24px; margin-right: 6px; background: var(--brand);
-  -webkit-mask: url(icons/train-car-container.svg) center / contain no-repeat; mask: url(icons/train-car-container.svg) center / contain no-repeat; }
+/* タイトルのロゴ: 貨車（台枠と両端の台車）に載せたコンテナに名前を書き、右の電気機関車が引く。
+   機関車の絵（記号の 24 のうち上下 2.25〜22.75）を、コンテナの上端から車輪の下端まで（66+2+4+4 = 76px）にそろえる → 76 × 24 / 20.5 ≒ 89px */
+.logo { display: inline-flex; align-items: flex-end; text-decoration: none; padding: 2px 0 1px 6px; }
+.logo .wg { position: relative; display: inline-flex; flex-direction: column; align-items: center; padding-bottom: 4px; }
+.logo .cx { position: relative; height: 66px; display: inline-flex; flex-direction: column; justify-content: center; padding: 0 30px 0 14px; color: #fff;
+  font-family: "Zen Maru Gothic", "Hiragino Maru Gothic ProN", "Hiragino Sans", sans-serif;
+  background: repeating-linear-gradient(90deg, #0b7285 0 8px, #09606f 8px 10px); border: solid #074c58; border-width: 5px 3px; border-radius: 2px; }
+.logo .k { font-size: 14px; font-weight: 700; letter-spacing: .25em; line-height: 1.2; }
+.logo .m { font-size: 19px; font-weight: 900; line-height: 1.25; letter-spacing: .03em; white-space: nowrap; }
+.logo .cc { position: absolute; width: 8px; height: 8px; background: #3b4148; border-radius: 1px; }
+.logo .tl { top: -6px; left: -4px; } .logo .tr { top: -6px; right: -4px; } .logo .bl { bottom: -6px; left: -4px; } .logo .br { bottom: -6px; right: -4px; }
+.logo .door { position: absolute; top: 0; bottom: 0; right: 0; width: 22px; border-left: 2px solid #074c58; background: #0a6b7c; }
+.logo .door::before, .logo .door::after { content: ""; position: absolute; top: 3px; bottom: 3px; width: 2px; background: #cfd8dc; border-radius: 1px; }
+.logo .door::before { left: 5px; } .logo .door::after { left: 13px; }
+.logo .door i { position: absolute; top: 46%; width: 6px; height: 4px; background: #cfd8dc; border-radius: 1px; } .logo .door i:first-child { left: 3px; } .logo .door i + i { left: 11px; }
+.logo .deck { width: calc(100% + 12px); height: 4px; margin-top: 2px; background: #2b3137; }
+.logo .bogie { position: absolute; bottom: -10px; width: 48px; height: 48px; background: #2b3137;
+  -webkit-mask: url(icons/train-car-flatbed.svg) center / contain no-repeat; mask: url(icons/train-car-flatbed.svg) center / contain no-repeat; }
+.logo .bogie.l { left: 4px; } .logo .bogie.r { right: 4px; }
+.logo .cpl { width: 8px; height: 3px; margin-bottom: 4px; background: #2b3137; }
+.logo .loco { width: 89px; height: 89px; margin: 0 -6px -5px -6px; background: var(--brand-dark);
+  -webkit-mask: url(icons/electric-locomotive.svg) center / contain no-repeat; mask: url(icons/electric-locomotive.svg) center / contain no-repeat; }
 .brand .about { display: inline-flex; align-items: center; gap: 4px; padding: 3px 12px 3px 8px; border: 1px solid #c5dde1; border-radius: 99px; background: #fff; color: var(--brand-dark); font-size: 12px; font-weight: 700; text-decoration: none; }
 .brand .about .ic { width: 16px; height: 16px; }
 .brand .about:hover { border-color: var(--brand); }
@@ -250,8 +269,7 @@ button:disabled .sg { opacity: .45; }
 @media (max-width: 900px) {
   .top h1 { font-size: 15px; }
   .app { display: flex; flex-direction: column; height: auto; }
-  .brand { flex-direction: row; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; }
-  .brand h1 { font-size: 16px; }
+  .brand { padding: 10px 12px; }
   .pane, .simbar { position: static; width: auto; max-height: none; border-radius: 0; box-shadow: none; border: 0; border-bottom: 1px solid var(--line); overflow: visible; }
   .pane { order: 1; } .mapwrap { order: 2; position: relative; inset: auto; height: 58vh; } .simbar { order: 3; padding: 10px 12px 8px; }
   .empty-res { padding: 28px 18px 30px; }
@@ -267,3 +285,5 @@ button:disabled .sg { opacity: .45; }
 }
 @media (min-width: 1280px) { .layers-ttl { pointer-events: none; } }
 .cmp { margin: 6px 0; padding: 6px 8px; background: #f8fafb; border-radius: 8px; }
+/* 幅の狭いスマホでは、ロゴを少し小さく */
+@media (max-width: 380px) { .logo { zoom: .88; } }

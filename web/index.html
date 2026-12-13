@@ -7,6 +7,10 @@
 <meta name="theme-color" content="#0b7285">
 <title>鉄道貨物 大雨う回シミュレータ</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<!-- タイトルのロゴの字（Zen Maru Gothic、ロゴに使う字だけを読み込む） -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@700;900&display=swap&text=%E9%89%84%E9%81%93%E8%B2%A8%E7%89%A9%E5%A4%A7%E9%9B%A8%E3%81%86%E5%9B%9E%E3%82%B7%E3%83%9F%E3%83%A5%E3%83%AC%E3%83%BC%E3%82%BF">
 <link rel="stylesheet" href="style.css?v=dev">
 </head>
 <body>
@@ -14,7 +18,10 @@
   <!-- 左端のペイン: サービスの名前、1. シミュレーション条件設定（入力）、2. シミュレーション結果確認（通常の経路・浸水・土砂崩れリスク地点）。代替経路を見るときは、名前の下をまるごと代替経路に入れ替える -->
   <aside class="pane" id="pane">
     <div class="brand">
-      <h1><a href="./" class="home">鉄道貨物 大雨う回シミュレータ</a></h1>
+      <!-- ロゴ: 貨車に載せたコンテナに名前、電気機関車が引く -->
+      <h1><a href="./" class="home logo" aria-label="鉄道貨物 大雨う回シミュレータ">
+        <span class="wg"><span class="cx"><i class="cc tl"></i><i class="cc tr"></i><i class="cc bl"></i><i class="cc br"></i><span class="k">鉄道貨物</span><span class="m">大雨う回シミュレータ</span><span class="door"><i></i><i></i></span></span><span class="deck"></span><span class="bogie l"></span><span class="bogie r"></span></span><span class="cpl"></span><span class="loco"></span>
+      </a></h1>
       <a class="about" href="about.html"><span class="ic ic-information-outline"></span>このサービスについて</a>
     </div>
     <div id="v-main">
