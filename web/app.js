@@ -271,7 +271,7 @@ function renderDetail() {
   $("v-detail").querySelectorAll(".sec").forEach((b) => b.onclick = () => focusGroup(+b.dataset.i));
   if (k) $("to-plan").onclick = () => { stopPlay(); go("plan"); };
 }
-// リスク地点を 1 つ選ぶ: 地図をその区間に寄せ、「代替経路を見る」を押せるようにする
+// リスク地点を 1 つ選ぶ: 地図をその区間に寄せ、つまみをその地点を通る時刻へ進め、「代替経路を見る」を押せるようにする
 function focusGroup(i) {
   if (S.view !== "detail" || !S.stops.includes(i)) return;
   S.focus = i;
@@ -280,6 +280,13 @@ function focusGroup(i) {
   const pts = grpLines(S.groups[i]).flat();
   drawMap();
   if (pts.length) fitPoints(pts);
+  // つまみを、その地点を通る時刻（カードの「○○ 通過」）まで進める
+  if (S.trip) {
+    stopPlay();
+    S.t = Math.min(Math.max(S.groups[i].tA, S.trip.o), S.trip.h);
+    $("t").value = String(S.t);
+    drawSim();
+  }
 }
 
 // ------------------------------------------------------------------ 降雨シミュレーション
@@ -712,7 +719,10 @@ function fitPad(wideV, narrowV) {
 function fitPoints(pts) {
   if (!map) return;
   const b = pts.reduce((bb, p) => bb.extend(p), new maplibregl.LngLatBounds(pts[0], pts[0]));
-  map.fitBounds(b, { padding: fitPad(70, 60), duration: 600, maxZoom: 10 });
+  // PC では左上の「表示」と凡例の列に区間の入口（列車がいる所）が隠れないよう、その幅のぶん空ける
+  const pad = fitPad(70, 60);
+  if (!narrow()) pad.left = Math.max(pad.left, document.querySelector(".maptl").offsetWidth + 36);
+  map.fitBounds(b, { padding: pad, duration: 600, maxZoom: 10 });
 }
 function fitRoute(extra = []) {
   if (!map) return;
