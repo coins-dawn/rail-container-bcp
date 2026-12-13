@@ -218,13 +218,6 @@ function grpLines(g) {
   return out;
 }
 function grpPoint(g) { const l = S.geo.legs[g.cut.leg]; return pointAt(l.shape.pts, l.shape.cum, g.cut.km); }
-function grpChips(g) {
-  const c = [];
-  if (g.km3 >= 0.1) c.push(`<span class="chip fl3">浸水3m以上 ${g.km3.toFixed(1)}km</span>`);
-  else if (g.km >= 0.1) c.push(`<span class="chip f2">浸水 ${g.km.toFixed(1)}km</span>`);
-  if (g.kd >= 0.1) c.push(`<span class="chip fd">土砂 ${g.kd.toFixed(1)}km</span>`);
-  return c.join("");
-}
 // 1 時間の雨の札（気象庁の色）
 // over: 区間の基準を超えた値（赤い枠で目立たせる）
 function rainChip(mm, over = false) {
@@ -240,6 +233,18 @@ function accChip(mm, over = false) {
   const dark = mm >= 100 && mm < 200;
   return `<span class="chip rain ${over ? "over" : ""}" style="background:rgb(${c.join(",")});color:${dark ? "#1f2933" : "#fff"}">24h ${Math.round(mm)}mm</span>`;
 }
+// リスク地点のカードの右の表: 浸水3m以上・土砂崩れの長さと、雨。雨は 24 時間雨量を出す（基準を超えたら赤い枠）。
+// 1 時間雨量だけが基準を超えて止まる見込みになった地点は、理由が見えるように 1 時間雨量を出す
+function grpTable(g) {
+  const km = (v, cls) => v >= 0.1 ? `<span class="chip ${cls}">${v.toFixed(1)}km</span>` : `<span class="none">—</span>`;
+  const hourOnly = g.byHour && !g.byAcc;
+  const rain = (hourOnly ? rainChip(g.rain, true) : accChip(g.acc, g.byAcc)).replace(/>(1h|24h) /, ">");
+  return `<span class="kv">
+      <span class="k">浸水3m以上</span>${km(g.km3, "fl3")}
+      <span class="k">土砂崩れ</span>${km(g.kd, "fd")}
+      <span class="k">${hourOnly ? "1h雨量" : "24h雨量"}</span>${rain}
+    </span>`;
+}
 // 経路の詳細情報: 通常の経路と、浸水・土砂崩れリスク地点（止まる見込みの区間だけ）。地点を 1 つ選ぶと代替経路を見られる
 function renderDetail() {
   show("v-detail");
@@ -248,9 +253,8 @@ function renderDetail() {
     const g = S.groups[i], sel = S.focus === i;
     return `<button type="button" class="sec ${sel ? "sel" : ""}" data-i="${i}" role="radio" aria-checked="${sel}">
         <span class="rank f3">${r + 1}</span>
-        <span class="sec-b"><span class="ttl">${esc(g.label)}</span>
-          <span class="chips">${grpChips(g)}</span>
-          <span class="chips"><span class="d">${scenDate(S.scen, g.tA)} 通過</span>${rainChip(g.rain, g.byHour)}${accChip(g.acc, g.byAcc)}</span></span>
+        <span class="sec-b"><span class="ttl">${esc(g.label)}</span><span class="d">${scenDate(S.scen, g.tA).replace(/\(.\)/, "")} 通過</span></span>
+        ${grpTable(g)}
         <span class="radio"></span>
       </button>`;
   }).join("");

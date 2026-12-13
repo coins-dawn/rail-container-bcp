@@ -77,12 +77,19 @@ select { display: block; width: 100%; min-width: 0; padding: 8px; font-size: 15p
 .steps .d { color: var(--sub); font-size: 12px; }
 .c-rail { color: var(--rail); } .c-truck { color: var(--truck); } .c-f3 { color: var(--f3); } .c-ok { color: var(--ok); }
 
-.sec { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 8px; width: 100%; text-align: left; background: #fff; border: 1.5px solid var(--line); border-radius: 10px; padding: 9px 10px 9px 11px; margin-bottom: 8px; font-size: 13px; color: var(--ink); }
-.sec-b { display: flex; flex-direction: column; gap: 3px; }
+/* リスク地点のカード: 左に番号、真ん中に区間と通過時刻、右に「項目・値」の表、右端に選ぶ丸 */
+.sec { display: grid; grid-template-columns: auto 1fr auto auto; align-items: center; gap: 10px; width: 100%; text-align: left; background: #fff; border: 1.5px solid var(--line); border-radius: 14px; padding: 10px 12px; margin-bottom: 8px; font-size: 13px; color: var(--ink); }
+.sec-b { display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; min-width: 0; }
+.sec .ttl { font-size: 15px; line-height: 1.3; }
+.sec .d { font-size: 11px; color: var(--sub); }
+.sec .kv { display: grid; grid-template-columns: auto auto; align-items: center; gap: 3px 8px; }
+.sec .kv .k { font-size: 11px; color: var(--sub); text-align: right; white-space: nowrap; }
+.sec .kv .chip { justify-self: start; }
+.sec .kv .none { color: #adb5bd; font-size: 12px; padding-left: 8px; }
 .sec > .ic, .plan > .ic { color: #adb5bd; }
 .sec:hover { border-color: #b9c2cb; }
 .sec.sel { border-color: var(--f3); box-shadow: 0 0 0 2px #fde2e2; }
-.sec .ttl { font-weight: 700; font-size: 14px; }
+.sec .ttl { font-weight: 700; }
 .sec .rank { margin: 0; }
 .rank { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; color: #fff; font-size: 12px; font-weight: 700; margin-right: 6px; vertical-align: 1px; border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.12); }
 .rank.f3 { background: var(--f3); }
