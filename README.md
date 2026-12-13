@@ -19,6 +19,7 @@ python3 scripts/build_rail.py --hazard   # → web/data/（stations・segments�
 bash scripts/build_roads.sh              # OSRM を docker で localhost:5005 に立てる（緊急輸送道路・重要物流道路の突き合わせを含む）
 python3 scripts/build_truck.py           # → web/data/truck/
 python3 scripts/build_dosha.py           # → web/data/dosha.json
+python3 scripts/build_eroads.py          # → web/data/eroads.json（地図の「緊急輸送道路」の層）
 
 # 雨（アメダスの 1 時間降水量）
 python3 scripts/rain_stations.py work/                                         # → work/stations.json
@@ -29,7 +30,7 @@ python3 scripts/build_rain.py work/rain_heavy.json heavy                      # 
 ```
 
 - 入力の時刻表は `../data-exploration/data/jrfreight/` に置いたもの（取得には公共交通オープンデータセンターのチャレンジ用トークンが要ります）。
-- `build_roads.sh` は Geofabrik の地方別 OSM と、国土数値情報の N10（緊急輸送道路）・N12（重要物流道路）の GeoJSON（`../data-exploration/data/ksj/gj/`）を使います。
+- `build_roads.sh` は Geofabrik の地方別 OSM と、国土数値情報の N10（緊急輸送道路）・N12（重要物流道路）の GeoJSON（`../data-exploration/data/ksj/gj/`）を使います。`build_eroads.py` も同じ N10 を使います。
 
 ## 作り
 

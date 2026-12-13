@@ -11,14 +11,14 @@
 </head>
 <body>
 <div class="app">
-  <!-- 左端のペイン: サービスの名前・シミュレーション条件設定・通常の経路・浸水・土砂崩れリスク地点。代替経路を見るときは、名前の下をまるごと代替経路に入れ替える -->
+  <!-- 左端のペイン: サービスの名前、1. シミュレーション条件設定（入力）、2. シミュレーション結果確認（通常の経路・浸水・土砂崩れリスク地点）。代替経路を見るときは、名前の下をまるごと代替経路に入れ替える -->
   <aside class="pane" id="pane">
     <div class="brand">
       <h1><a href="./" class="home">鉄道貨物 大雨う回シミュレータ</a></h1>
       <a class="about" href="about.html"><span class="ic ic-information-outline"></span>このサービスについて</a>
     </div>
     <div id="v-main">
-      <h2 class="pane-h">シミュレーション条件設定</h2>
+      <h2 class="pane-h step"><span class="no">1</span>シミュレーション条件設定</h2>
       <div class="card cond">
         <label class="fld"><span class="sg s">S</span><span class="lb">発</span><select id="from" aria-label="発の駅"></select></label>
         <label class="fld"><span class="sg g">G</span><span class="lb">着</span><select id="to" aria-label="着の駅"></select></label>
@@ -26,6 +26,7 @@
         <label class="fld"><span class="ic ic-weather-rainy" id="scen-ic"></span><span class="lb">雨</span><select id="scen" aria-label="雨のシナリオ"></select></label>
         <div class="sim-src" id="scen-src"></div>
       </div>
+      <h2 class="pane-h step res-h"><span class="no">2</span>シミュレーション結果確認</h2>
       <section id="v-empty" class="empty-res">
         <span class="ic ic-train-car-container"></span>
         <p>発・着を選ぶと経路を表示</p>
@@ -42,10 +43,14 @@
     <div class="layers" id="layers">
       <button type="button" class="layers-ttl" id="layers-ttl"><span class="ic ic-layers-outline"></span>表示</button>
       <div class="layers-body" id="layers-body">
+        <div class="ly-sec">交通</div>
         <label><input type="checkbox" id="ly-net" checked>線路</label>
         <label><input type="checkbox" id="ly-sta" checked>貨物駅</label>
+        <label><input type="checkbox" id="ly-road">緊急輸送道路<span class="swx road" id="sw-road"></span></label>
+        <div class="ly-sec">ハザード</div>
         <label><input type="checkbox" id="ly-flood" checked>洪水浸水想定<span class="swx" id="sw-flood"></span></label>
         <label><input type="checkbox" id="ly-dosha" checked>土砂災害警戒区域<span class="swx" id="sw-dosha"></span></label>
+        <div class="ly-sec">雨量</div>
         <label><input type="checkbox" id="ly-acc" checked>24時間雨量<span class="swx" id="sw-acc"></span></label>
         <label><input type="checkbox" id="ly-rain">1時間雨量<span class="swx" id="sw-rain"></span></label>
       </div>

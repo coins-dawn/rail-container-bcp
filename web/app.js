@@ -614,6 +614,7 @@ function animateFlow() {
 function layerSwatches() {
   const sw = (list) => list.map(([c, t]) => `<i style="background:#${c}" title="${t}"></i>`).join("");
   $("sw-flood").innerHTML = sw(FLOOD_SW);
+  $("sw-road").innerHTML = `<i title="緊急輸送道路"></i>`;
   $("sw-dosha").innerHTML = sw(DOSHA_SW);
   $("sw-rain").innerHTML = RAIN_COLORS.slice().reverse().map(([v, c]) => `<i style="background:rgb(${c.join(",")})" title="1時間 ${v}mm 以上"></i>`).join("");
   $("sw-acc").innerHTML = ACC_COLORS.slice().reverse().map(([v, c]) => `<i style="background:rgb(${c.join(",")})" title="24時間 ${v}mm 以上"></i>`).join("");
@@ -622,12 +623,29 @@ function layerToggles() {
   layerSwatches();
   const vis = (id, on) => map.getLayer(id) && map.setLayoutProperty(id, "visibility", on ? "visible" : "none");
   $("ly-net").onchange = (e) => vis("net", e.target.checked);
+  $("ly-road").onchange = (e) => { if (e.target.checked) showRoads(); else vis("eroads", false); };
   $("ly-sta").onchange = (e) => { vis("stations", e.target.checked); vis("stations-label", e.target.checked); };
   $("ly-flood").onchange = (e) => { vis("flood-tiles", e.target.checked); legend(); };
   $("ly-dosha").onchange = (e) => { DOSHA_TILES.forEach((_, i) => vis(`dosha-${i}`, e.target.checked)); legend(); };
   // 雨の層を切り替えたら、描き直して、つまみの帯の色も合わせる
   $("ly-rain").onchange = $("ly-acc").onchange = () => { renderSim(); drawSim(); legend(); };
   $("layers-ttl").onclick = () => $("layers").classList.toggle("open");
+}
+
+// 緊急輸送道路の層（はじめは出さない。はじめて ON にしたときに読み込む）。第 1 次を太く、2 次・3 次を細く。
+// 色は、代替経路の札「緊急輸送道路 ○%」と同じ緑
+let roadsLoading = null;
+async function showRoads() {
+  if (map.getLayer("eroads")) { map.setLayoutProperty("eroads", "visibility", "visible"); return; }
+  roadsLoading = roadsLoading || loadJSON("data/eroads.json");
+  const d = await roadsLoading, fs = [];
+  for (const [k, list] of Object.entries(d)) for (const s of list) fs.push(line(decodePolyline(s), { k: +k }));
+  if (map.getLayer("eroads")) return;
+  map.addSource("eroads", { type: "geojson", data: fc(fs) });
+  const w = (a, b, c) => ["match", ["get", "k"], 1, a, 2, b, c];
+  map.addLayer({ id: "eroads", type: "line", source: "eroads", layout: { "line-join": "round", "line-cap": "round", visibility: $("ly-road").checked ? "visible" : "none" },
+    paint: { "line-color": "#2b8a3e", "line-opacity": ["interpolate", ["linear"], ["zoom"], 4, 0.5, 9, 0.8],
+      "line-width": ["interpolate", ["linear"], ["zoom"], 4, w(0.9, 0.45, 0.3), 10, w(3, 2, 1.4)] } }, "net");
 }
 
 // 押した所から 14px 以内の駅を近い順に（S・G のピンを押したときはその駅を先に）
