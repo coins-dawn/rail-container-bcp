@@ -157,6 +157,7 @@ function scenIcon() {
   const c = SCEN[S.scen];
   $("scen-ic").className = `ic ic-${c.ic} wx${S.scen + 1}`;
   $("scen-src").textContent = `${c.when}のアメダスの雨`;
+  PaneWeather.mode(S.scen);  // 左ペインの背景の雨も、シナリオに合わせる
 }
 
 // 普段の運び方
@@ -848,6 +849,7 @@ async function pick(s) {
   if (!$("band").options[s.band].disabled) $("band").value = String(s.band);
 }
 async function main() {
+  PaneWeather.init($("pane"));
   await loadBase();
   optionsFrom();
   $("scen").innerHTML = SCEN.map((c, i) => `<option value="${i}">${c.name}</option>`).join("");
